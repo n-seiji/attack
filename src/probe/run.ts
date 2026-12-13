@@ -6,6 +6,7 @@ import { out } from "../output.ts";
 import { newRunDir } from "../runs.ts";
 import { runAgent } from "./agent.ts";
 import { createOllama, createOllamaChat, getModelDigest, type ModelConfig } from "./ollama.ts";
+import { loadPlan } from "./plan.ts";
 import { createTraceWriter } from "./trace.ts";
 
 export const runProbe = async (argv: string[]): Promise<void> => {
@@ -15,7 +16,9 @@ export const runProbe = async (argv: string[]): Promise<void> => {
     seed: { type: "string" },
     "max-requests": { type: "string" },
     "run-timeout-sec": { type: "string" },
+    plan: { type: "string" },
   });
+  const plan = f.plan === undefined ? undefined : loadPlan(f.plan);
   const targets = loadTargetsConfig(DEFAULTS.targetsPath);
   const target = assertAllowedOrigin(targets.allowedOrigins, f.target ?? targets.defaultTarget).origin;
   const model: ModelConfig = {
@@ -24,6 +27,7 @@ export const runProbe = async (argv: string[]): Promise<void> => {
     temperature: DEFAULTS.temperature,
     seed: numberFlag(f.seed, "seed", DEFAULTS.seed, { integer: true }),
     numCtx: DEFAULTS.numCtx,
+    numPredict: DEFAULTS.numPredict,
   };
   const limits = {
     maxRequests: numberFlag(f["max-requests"], "max-requests", DEFAULTS.maxRequests, { integer: true }),
@@ -51,9 +55,10 @@ export const runProbe = async (argv: string[]): Promise<void> => {
         llmBodyBytes: DEFAULTS.llmBodyBytes,
         traceBodyBytes: DEFAULTS.traceBodyBytes,
       },
+      plan: plan ?? null,
       node: process.version,
     });
-    out(`run: ${runDir}\ntarget: ${target}\nmodel: ${model.model} (${digest.slice(0, 12)})`);
+    out(`run: ${runDir}\ntarget: ${target}\nmodel: ${model.model} (${digest.slice(0, 12)})${plan ? `\nplan: ${plan.path} (${plan.sha256.slice(0, 12)})` : ""}`);
 
     const client = createGuardedClient({
       target,
@@ -67,6 +72,7 @@ export const runProbe = async (argv: string[]): Promise<void> => {
       client,
       trace,
       signal: abort.signal,
+      ...(plan && { plan: plan.text }),
       limits: { maxTurns: DEFAULTS.maxTurns, llmBodyBytes: DEFAULTS.llmBodyBytes, traceBodyBytes: DEFAULTS.traceBodyBytes },
     });
     out(`停止理由: ${result.stopReason}${result.error ? ` (${result.error})` : ""}\nリクエスト数: ${result.requestsUsed}\n報告された finding: ${result.findings.length} 件`);

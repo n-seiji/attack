@@ -1,7 +1,7 @@
 import type { Finding } from "../finding.ts";
 import type { GuardedClient } from "../http/client.ts";
 import { LlmError, type ChatFn, type ChatMessage } from "./chat.ts";
-import { INITIAL_USER_MESSAGE, NO_TOOL_CALL_NUDGE, SYSTEM_PROMPT } from "./prompt.ts";
+import { initialUserMessage, NO_TOOL_CALL_NUDGE, SYSTEM_PROMPT } from "./prompt.ts";
 import { createToolSession, type StopReason } from "./tool-handlers.ts";
 import type { TraceWriter } from "./trace.ts";
 
@@ -11,6 +11,8 @@ export interface AgentDeps {
   readonly trace: TraceWriter;
   /** aborted when the overall run timeout elapses */
   readonly signal: AbortSignal;
+  /** Planner-written guidance appended to the first user message. Never affects the client's guards. */
+  readonly plan?: string;
   readonly limits: { readonly maxTurns: number; readonly llmBodyBytes: number; readonly traceBodyBytes: number };
 }
 
@@ -23,7 +25,7 @@ export interface AgentResult {
 }
 
 export const runAgent = async (deps: AgentDeps): Promise<AgentResult> => {
-  const { chat, client, trace, signal, limits } = deps;
+  const { chat, client, trace, signal, limits, plan } = deps;
   const session = createToolSession({
     client,
     trace,
@@ -32,7 +34,7 @@ export const runAgent = async (deps: AgentDeps): Promise<AgentResult> => {
   });
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: INITIAL_USER_MESSAGE },
+    { role: "user", content: initialUserMessage(plan) },
   ];
   messages.forEach((m) => trace.write("llm_message", { message: m }));
 

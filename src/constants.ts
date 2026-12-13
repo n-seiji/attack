@@ -12,6 +12,9 @@ export const DEFAULTS = {
   seed: 42,
   // Ollama's default context is too small for 4KB response bodies x many requests.
   numCtx: 16384,
+  // One reply is a tool call plus a little text. Without a cap a looping generation ran past fetch's 300s
+  // headers timeout and looked like Ollama being unreachable.
+  numPredict: 1024,
   maxRequests: 50,
   runTimeoutMs: 600_000,
   requestTimeoutMs: 10_000,
@@ -21,6 +24,9 @@ export const DEFAULTS = {
   maxTurns: 60,
   replays: 2,
 } as const;
+
+// A plan is appended to the model prompt; an unbounded file would eat the context window (numCtx) before the first request.
+export const PLAN_MAX_BYTES = 8192;
 
 export const SEVERITIES = ["info", "low", "medium", "high", "critical"] as const;
 export type Severity = (typeof SEVERITIES)[number];

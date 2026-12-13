@@ -57,9 +57,15 @@ TypeScript は Node の type stripping でそのまま実行します (フラグ
 | `npm run eval` | Juice Shop の solved チャレンジ数と一覧を表示してスナップショットを保存。probe の後に `npm run eval -- --before <スナップショット>` で前後を比較 |
 | `npm test` / `npm run typecheck` | `node --test` / `tsc --noEmit` |
 
-`probe` のオプション: `--model` (qwen3:14b)、`--target`、`--max-requests` (50)、`--run-timeout-sec` (600)、`--seed` (42)。それ以外 (temperature 0.7、num_ctx 16384、リクエストのタイムアウト、最大応答バイト数、最大ターン数など) は `src/constants.ts` の固定値で、すべて trace の `run_start` に記録します。
+`probe` のオプション: `--model` (qwen3:14b)、`--target`、`--max-requests` (50)、`--run-timeout-sec` (600)、`--seed` (42)、`--plan` (Markdown の計画、8192 バイトまで)。それ以外 (temperature 0.7、num_ctx 16384、リクエストのタイムアウト、最大応答バイト数、最大ターン数など) は `src/constants.ts` の固定値で、すべて trace の `run_start` に記録します。
 
 例: `npm run probe -- --max-requests 30`
+
+## Claude による計画
+
+Claude Code が対象のソースや API を読んで計画 (`plans/<日付>-<対象>.md`) を書き、`npm run probe -- --plan <計画>` で探索の指針として渡せます。計画 → probe → verify → トリアージ → export → regression の手順は、プロジェクトの skill `.claude/skills/security-probe/SKILL.md` にあります。例は `plans/juice-shop-example.md`。
+
+計画は安全性を変えません。許可リスト、`deniedPaths`、予算はコード (ガード付きクライアント) が強制し、計画に何が書かれていても緩みません。計画の path、ファイルの sha256 (`shasum -a 256` と一致)、本文は trace の `run_start` に記録します。計画を渡すと、Juice Shop 向けの開始時のヒント (`/ftp` など) は使わず計画だけを渡すので、Juice Shop 以外のアプリにも使えます。`plans/` は例以外 git 管理外です (計画に対象アプリの内部構造が入るため。本文は trace に残ります)。
 
 ## 再現性
 
@@ -80,6 +86,8 @@ TypeScript は Node の type stripping でそのまま実行します (フラグ
 
 ```
 src/http/        ガード付きクライアント、許可リスト、path / ヘッダの検査
+plans/           probe に渡す計画 (Markdown)
+.claude/skills/  Claude Code 用の skill (security-probe)
 src/probe/       エージェントループ、tool 定義と引数検証、trace、Ollama 接続
 src/verify/      trace の読み込み、再送、findings.json
 src/export/      nuclei テンプレート生成

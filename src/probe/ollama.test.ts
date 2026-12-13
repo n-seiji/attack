@@ -4,7 +4,7 @@ import { startServer } from "../testing/server.ts";
 import { LlmError, type ChatMessage } from "./chat.ts";
 import { createOllama, createOllamaChat } from "./ollama.ts";
 
-const CONFIG = { model: "m", temperature: 0.7, seed: 1, numCtx: 1024 };
+const CONFIG = { model: "m", temperature: 0.7, seed: 1, numCtx: 1024, numPredict: 256 };
 
 const chatBodies = async (history: readonly ChatMessage[]): Promise<unknown[]> => {
   const bodies: unknown[] = [];
@@ -62,6 +62,10 @@ describe("createOllamaChat", () => {
       assert.match(String(error), /接続できません/);
       return true;
     });
+  });
+  test("1 回の応答で生成するトークン数に上限を付けて Ollama に頼む", async () => {
+    const [body] = await chatBodies(historyWithArgs({ method: "GET", path: "/" }));
+    assert.match(JSON.stringify(body), new RegExp(`"num_predict":${CONFIG.numPredict}\\b`));
   });
   test("モデルが返した引数のキー順が違っても、送り返す履歴は同じになる", async () => {
     const [a] = await chatBodies(historyWithArgs({ path: "/x", method: "GET", headers: { b: "1", a: "2" } }));

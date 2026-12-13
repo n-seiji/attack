@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { startServer, type TestServer } from "../testing/server.ts";
 import { createGuardedClient } from "../http/client.ts";
 import { runAgent } from "./agent.ts";
+import { INITIAL_USER_MESSAGE } from "./prompt.ts";
 import { LlmError, type ChatFn, type ChatMessage } from "./chat.ts";
 import { createTraceWriter } from "./trace.ts";
 
@@ -102,6 +103,24 @@ describe("probe agent", () => {
     assert.equal(shown.headers["date"], undefined);
     assert.ok(shown.headers["content-length"]);
   });
+  test("plan があれば Juice Shop 向けの例の代わりに plan を最初の user メッセージで渡し、無ければ基本メッセージのまま渡す", async () => {
+    const firstUserMessage = async (plan?: string): Promise<string | undefined> => {
+      const s = setup(5);
+      const seen: (readonly ChatMessage[])[] = [];
+      const chat: ChatFn = async (messages) => {
+        seen.push(messages);
+        return call("finish", { summary: "done" });
+      };
+      await runAgent({ ...s, chat, ...(plan !== undefined && { plan }), limits: { maxTurns: 5, llmBodyBytes: 4096, traceBodyBytes: 4096 } });
+      return seen[0]?.find((m) => m.role === "user")?.content;
+    };
+    assert.equal(await firstUserMessage(), INITIAL_USER_MESSAGE);
+    const withPlan = await firstUserMessage("Focus on /rest/products/search");
+    assert.doesNotMatch(withPlan ?? "", /\/ftp/);
+    assert.match(withPlan ?? "", /test plan from the planner/);
+    assert.ok(withPlan?.endsWith("Focus on /rest/products/search"));
+  });
+
   test("リクエスト予算を使い切ると止まり、それ以上送らない", async () => {
     const s = setup(2);
     const result = await runAgent({
@@ -164,6 +183,29 @@ describe("probe agent", () => {
     assert.equal(result.findings[0]?.request_id, "r1");
   });
 
+  test("応答に無い matcher で拒否したとき、モデルには応答の文字列をそのまま (HTML エスケープも含めて) 写すよう伝える", async () => {
+    const s = setup(5);
+    const seen: (readonly ChatMessage[])[] = [];
+    const replies = [
+      GET("/a"),
+      call("report_finding", {
+        title: "t",
+        owasp_category: "A05",
+        request_id: "r1",
+        severity: "low",
+        rationale: "r",
+        matcher: { body_contains: ['near "x"'] },
+      }),
+    ];
+    const chat: ChatFn = async (messages) => {
+      seen.push(messages);
+      return replies[seen.length - 1] ?? call("finish", { summary: "done" });
+    };
+    await runAgent({ ...s, chat, limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 } });
+    const rejection = seen.at(-1)?.find((m) => m.role === "tool" && m.tool_name === "report_finding");
+    assert.match(rejection?.content ?? "", /verbatim/);
+    assert.match(rejection?.content ?? "", /&quot;/);
+  });
   test("拒否されたリクエストは request ではなく request_error として trace に残り、送信されない", async () => {
     const s = setup(5);
     await runAgent({
