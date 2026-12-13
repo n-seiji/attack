@@ -1,0 +1,21 @@
+id: probe-099806de57d9
+info:
+  name: SQL injection error disclosure in product search
+  author: probe
+  severity: high
+  description: A single quote in the search query reaches the SQL layer and the SQLite error message is returned to the client.
+  tags: owasp,a03-2021-injection,probe
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/rest/products/search?q=%27%28"
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 500
+      - type: word
+        part: body
+        words:
+          - SQLITE_ERROR
+        condition: and
