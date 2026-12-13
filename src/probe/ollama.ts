@@ -53,13 +53,15 @@ const parseToolCalls = (raw: unknown): ToolCall[] | undefined => {
 
 /** Validates the Ollama response at the boundary and converts it to our message type. */
 const parseAssistantMessage = (raw: unknown): ChatMessage => {
-  const message = asObject(asObject(raw, "ollama response")["message"], "ollama response.message");
+  const response = asObject(raw, "ollama response");
+  const message = asObject(response["message"], "ollama response.message");
   asOneOf(message["role"], ["assistant"], "ollama response.message.role");
   const tool_calls = parseToolCalls(message["tool_calls"]);
   return {
     role: "assistant",
     content: asString(message["content"] ?? "", "ollama response.message.content"),
     ...(tool_calls && { tool_calls }),
+    ...(response["done_reason"] === "length" && { truncated: true }),
   };
 };
 

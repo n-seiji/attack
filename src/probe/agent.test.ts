@@ -88,6 +88,19 @@ describe("probe agent", () => {
       /does not support tools/,
     );
   });
+  test("返答が出力の上限で切れた場合、ツールを呼ばなかった扱いではなく、短くしてやり直すよう伝える", async () => {
+    const s = setup(5);
+    const seen: (readonly ChatMessage[])[] = [];
+    const replies: ChatMessage[] = [{ role: "assistant", content: "<tool_call>{\"na", truncated: true }];
+    const chat: ChatFn = async (messages) => {
+      seen.push([...messages]);
+      return replies[seen.length - 1] ?? call("finish", { summary: "done" });
+    };
+    await runAgent({ ...s, chat, limits: { maxTurns: 5, llmBodyBytes: 4096, traceBodyBytes: 4096 } });
+    const nudge = seen[1]?.at(-1);
+    assert.equal(nudge?.role, "user");
+    assert.match(nudge?.content ?? "", /cut off/);
+  });
   test("モデルに見せる応答には、実行ごとに変わる date ヘッダを含めない", async () => {
     const s = setup(10);
     const seen: (readonly ChatMessage[])[] = [];

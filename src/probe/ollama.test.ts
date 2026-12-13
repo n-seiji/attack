@@ -63,6 +63,20 @@ describe("createOllamaChat", () => {
       return true;
     });
   });
+  test("生成が上限で切れた応答 (done_reason: length) は、切れたことが分かる返答になる", async () => {
+    const server = await startServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ model: "m", done: true, done_reason: "length", message: { role: "assistant", content: "<tool_call>{\"na" } }));
+    });
+    try {
+      const signal = new AbortController().signal;
+      const chat = createOllamaChat(createOllama(server.origin, signal), { ...CONFIG, host: server.origin }, signal);
+      const reply = await chat([{ role: "user", content: "go" }]);
+      assert.equal(reply.truncated, true);
+    } finally {
+      await server.close();
+    }
+  });
   test("1 回の応答で生成するトークン数に上限を付けて Ollama に頼む", async () => {
     const [body] = await chatBodies(historyWithArgs({ method: "GET", path: "/" }));
     assert.match(JSON.stringify(body), new RegExp(`"num_predict":${CONFIG.numPredict}\\b`));

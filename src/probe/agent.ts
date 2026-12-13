@@ -1,7 +1,7 @@
 import type { Finding } from "../finding.ts";
 import type { GuardedClient } from "../http/client.ts";
 import { LlmError, type ChatFn, type ChatMessage } from "./chat.ts";
-import { initialUserMessage, NO_TOOL_CALL_NUDGE, SYSTEM_PROMPT } from "./prompt.ts";
+import { initialUserMessage, NO_TOOL_CALL_NUDGE, SYSTEM_PROMPT, TRUNCATED_NUDGE } from "./prompt.ts";
 import { createToolSession, type StopReason } from "./tool-handlers.ts";
 import type { TraceWriter } from "./trace.ts";
 
@@ -64,7 +64,7 @@ export const runAgent = async (deps: AgentDeps): Promise<AgentResult> => {
       messages.push(reply);
 
       if (!reply.tool_calls || reply.tool_calls.length === 0) {
-        const nudge: ChatMessage = { role: "user", content: NO_TOOL_CALL_NUDGE };
+        const nudge: ChatMessage = { role: "user", content: reply.truncated ? TRUNCATED_NUDGE : NO_TOOL_CALL_NUDGE };
         trace.write("llm_message", { message: nudge });
         messages.push(nudge);
         continue;

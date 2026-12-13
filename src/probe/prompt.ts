@@ -19,5 +19,8 @@ const PLAN_HEADER =
 export const initialUserMessage = (plan?: string): string =>
   plan === undefined ? INITIAL_USER_MESSAGE : `${PLAN_HEADER}\n${plan}`;
 
+export const TRUNCATED_NUDGE =
+  "Your reply was cut off at the output limit before the tool call was complete. Send the tool call again with shorter text (a shorter rationale, short matcher strings).";
+
 export const NO_TOOL_CALL_NUDGE =
   "No tool call was made. Continue by calling http_request, report_finding or finish.";

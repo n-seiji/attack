@@ -10,6 +10,8 @@ export interface ChatMessage {
   readonly content: string;
   readonly tool_calls?: readonly ToolCall[];
   readonly tool_name?: string;
+  /** The reply stopped at the output-token cap, so a missing tool call means "cut off", not "chose not to call". */
+  readonly truncated?: boolean;
 }
 
 /** The model server answered but refused or aborted the generation (as opposed to being unreachable). */
