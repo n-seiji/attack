@@ -1,0 +1,125 @@
+import type { Finding } from "../finding.ts";
+import { BlockedRequestError, BudgetExceededError, RequestFailedError, type GuardedClient } from "../http/client.ts";
+import { truncateUtf8 } from "../text.ts";
+import { ValidationError } from "../validation.ts";
+import type { ToolCall } from "./chat.ts";
+import { isToolName, parseFinishArgs, parseHttpRequestArgs, parseReportFindingArgs } from "./tools.ts";
+import { traceBody, type TraceWriter } from "./trace.ts";
+
+export type StopReason = "finish" | "request_budget_exhausted" | "timeout" | "max_turns";
+
+export interface ToolOutcome {
+  /** text returned to the model as the tool result */
+  readonly result: string;
+  readonly stop?: StopReason;
+  readonly summary?: string;
+}
+
+export interface ToolSessionDeps {
+  readonly client: GuardedClient;
+  readonly trace: TraceWriter;
+  readonly llmBodyBytes: number;
+  readonly traceBodyBytes: number;
+}
+
+interface SeenResponse {
+  readonly status: number;
+  /** body exactly as shown to the model: a matcher may only cite what the model could see */
+  readonly visibleBody: string;
+}
+
+export interface ToolSession {
+  readonly handle: (call: ToolCall) => Promise<ToolOutcome>;
+  readonly findings: () => readonly Finding[];
+}
+
+const errorResult = (message: string): ToolOutcome => ({ result: JSON.stringify({ error: message }) });
+
+export const createToolSession = (deps: ToolSessionDeps): ToolSession => {
+  const seen = new Map<string, SeenResponse>();
+  const findings: Finding[] = [];
+  let requestCounter = 0;
+
+  const httpRequest = async (raw: unknown): Promise<ToolOutcome> => {
+    const requested = parseHttpRequestArgs(raw);
+    let spec;
+    try {
+      spec = deps.client.resolve(requested);
+    } catch (error) {
+      if (error instanceof BudgetExceededError) return { result: error.message, stop: "request_budget_exhausted" };
+      if (error instanceof BlockedRequestError) {
+        deps.trace.write("request_error", { spec: requested, error: error.message });
+        return errorResult(error.message);
+      }
+      throw error;
+    }
+    const id = `r${++requestCounter}`;
+    // Logged only after the guard accepted it, with the normalized path that is really sent.
+    deps.trace.write("request", { id, spec });
+    try {
+      const res = await deps.client.request(spec);
+      const visible = truncateUtf8(res.body, deps.llmBodyBytes);
+      seen.set(id, { status: res.status, visibleBody: visible.text });
+      deps.trace.write("response", {
+        id,
+        status: res.status,
+        headers: res.headers,
+        ...traceBody(res.body, deps.traceBodyBytes),
+      });
+      return {
+        result: JSON.stringify({
+          request_id: id,
+          status: res.status,
+          headers: res.headers,
+          body: visible.text,
+          body_truncated: visible.truncated || res.bodyTruncated,
+        }),
+      };
+    } catch (error) {
+      if (error instanceof RequestFailedError) {
+        deps.trace.write("request_error", { id, error: error.message });
+        return errorResult(error.message);
+      }
+      throw error;
+    }
+  };
+
+  const reportFinding = (raw: unknown): ToolOutcome => {
+    const finding = parseReportFindingArgs(raw);
+    const response = seen.get(finding.request_id);
+    if (!response) {
+      throw new ValidationError(`report_finding.request_id: ${finding.request_id} は送信済みのリクエストではありません`);
+    }
+    if (finding.matcher.status !== undefined && finding.matcher.status !== response.status) {
+      throw new ValidationError(
+        `report_finding.matcher.status: ${finding.matcher.status} ですが ${finding.request_id} の応答は ${response.status} でした`,
+      );
+    }
+    const missing = finding.matcher.body_contains.find((s) => !response.visibleBody.includes(s));
+    if (missing !== undefined) {
+      throw new ValidationError(
+        `report_finding.matcher.body_contains: ${JSON.stringify(missing)} は ${finding.request_id} の応答 body に含まれていません`,
+      );
+    }
+    findings.push(finding);
+    deps.trace.write("finding", { finding_id: `f${findings.length}`, finding });
+    return { result: JSON.stringify({ accepted: true, finding_id: `f${findings.length}` }) };
+  };
+
+  const handle = async (call: ToolCall): Promise<ToolOutcome> => {
+    deps.trace.write("tool_call", { name: call.name, arguments: call.arguments });
+    try {
+      if (!isToolName(call.name)) throw new ValidationError(`未知のツール ${JSON.stringify(call.name)} です`);
+      if (call.name === "http_request") return await httpRequest(call.arguments);
+      if (call.name === "report_finding") return reportFinding(call.arguments);
+      const { summary } = parseFinishArgs(call.arguments);
+      return { result: "ok", stop: "finish", summary };
+    } catch (error) {
+      if (!(error instanceof ValidationError)) throw error;
+      deps.trace.write("tool_error", { name: call.name, error: error.message });
+      return errorResult(error.message);
+    }
+  };
+
+  return { handle, findings: () => findings };
+};

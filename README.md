@@ -1,0 +1,91 @@
+# attack
+
+ローカルの LLM (Ollama) が、自分で立てた脆弱な Web アプリ (OWASP Juice Shop) を HTTP で探索し、脆弱性の候補を報告する防御的セキュリティテストツールです。候補は決定的に再検証し、人が選んだものだけを nuclei テンプレートにして git で管理します。以後の回帰テストは LLM なしの nuclei が行うので、固定の入力に対して毎回同じ結果になります。
+
+**自分のローカル / 開発環境にだけ使ってください。** 他人の環境や本番に向けないでください。
+
+## 3 段階の流れ
+
+```
+(1) probe   LLM が探索して候補を報告         非決定的  -> runs/<ts>/trace.jsonl
+(2) verify  trace の request を再送して確認     決定的    -> runs/<ts>/findings.json
+    人が findings.json を読み、採用する finding を選ぶ
+(3) export  選んだ finding を nuclei 化         決定的    -> findings/<id>.yaml (git 管理)
+    regression  nuclei が findings/ を実行して合否判定
+```
+
+verify が確認するのは「同じリクエストで matcher が毎回成り立つか」だけです。LLM の報告が脆弱性として意味を持つかどうかは判断しません。たとえば 8B モデルは、ページに出てきた単語 (チャレンジ名など) を「脆弱性」として報告することがあり、これは verify を通ります。そのため export は `--finding <id,...>` で人が選んだものだけを対象にします。
+
+## 安全モデル
+
+コードで強制しています (プロンプトのお願いではありません)。
+
+- **許可リスト**: `targets.json` の `allowedOrigins` (既定は `http://localhost:3000` と `http://127.0.0.1:3000` だけ)。スキーム・ホスト・ポートが完全一致しないものは拒否します。
+- **ガード付き HTTP クライアント** (`src/http/client.ts`) だけがリクエストを送ります。エージェントが渡せるのは path (と method / headers / body) だけです。path は target の origin に対して解決し、解決後の origin を再検査するので、`//evil.com/x`、絶対 URL、`\\evil.com` では抜け出せません。URL として解釈できないものも拒否します。`Host` などのヘッダは指定できません。
+- **正規化した request を記録・再送・出力します。** クライアントが解決した `pathname + search` が trace、verify、findings.json、nuclei テンプレート、id のすべてで同じになります。body を送るときは Content-Type が必須です (fetch の暗黙の `text/plain` と nuclei の差を防ぐため)。
+- **deniedPaths**: `targets.json` の `deniedPaths` (既定は `/api/Challenges`) を probe のクライアントが拒否します。LLM が採点用の課題一覧を読んで「脆弱性」にしてしまうのを防ぐためで、デコード後・大文字小文字を区別せず前方一致で判定します。`eval` だけは自分でこの一覧を読む必要があるので、拒否リストなしのクライアントを使います。
+- **リダイレクトは追従しません** (`redirect: "manual"`)。`Location` はデータとして LLM に返します。
+- **予算**: リクエスト数、全体のタイムアウト、リクエスト毎のタイムアウト、読み込む応答の最大バイト数。LLM に見せる body は 4KB に切り詰めます。
+- **LLM の tool 引数は検証してから使います。** 不正なら理由をモデルに返し、trace にも残します。
+- すべての手順 (LLM のメッセージ、tool 呼び出し、リクエスト、応答、拒否) を `runs/<ts>/trace.jsonl` に記録します。`runs/` は gitignore 済みです。
+- export もガードを通ります。guard が拒否する path / ヘッダ、`{{` を含む request / matcher (nuclei の変数展開と衝突する) は export できません。
+- Juice Shop は `127.0.0.1:3000` にだけ bind します (LAN からは見えません)。nuclei (regression) は `internal: true` のネットワークだけに接続し、外部へ出られません。docker image は版を固定しています (`bkimminich/juice-shop:v20.5.0`、`projectdiscovery/nuclei:v3.11.1`)。
+
+## セットアップ
+
+必要なもの: Node 26 (mise)、Docker (OrbStack など)、Ollama。
+
+```sh
+npm install
+ollama pull qwen3:8b      # Ollama サーバが 127.0.0.1:11434 で動いていること
+npm run env:up            # Juice Shop を作り直して起動 (healthy になるまで待つ)
+```
+
+TypeScript は Node の type stripping でそのまま実行します (フラグ不要、ビルドなし)。そのため enum や namespace などは使えません (`erasableSyntaxOnly`)。nuclei はホストに入れず、docker image で動かします。
+
+## コマンド
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run env:up` | Juice Shop を新しい状態で起動 (毎回 `--force-recreate`) |
+| `npm run env:down` | 停止して削除 |
+| `npm run probe` | LLM が探索 (オプションは下記) |
+| `npm run verify [-- --run runs/<ts>]` | 候補を再送して verified / rejected を判定 (`--replays N`、既定 2)。`--run` 省略時は最新の run。target に接続できないときは致命的エラーで終了し、findings.json は書き換えません |
+| `npm run export -- --run runs/<ts> --finding f1,f3` | 選んだ verified の finding を `findings/<id>.yaml` に出力。`--finding` は必須 |
+| `npm run validate` | `findings/` を `nuclei -validate` (docker) で検証 |
+| `npm run regression` | Juice Shop を作り直し、`findings/` を nuclei (docker) で実行して合否を判定。全 template の id が結果に出れば OK、出ない id があれば表示して終了コード 1 |
+| `npm run eval` | Juice Shop の solved チャレンジ数と一覧を表示してスナップショットを保存。probe の後に `npm run eval -- --before <スナップショット>` で前後を比較 |
+| `npm test` / `npm run typecheck` | `node --test` / `tsc --noEmit` |
+
+`probe` のオプション: `--model` (qwen3:8b)、`--target`、`--max-requests` (50)、`--run-timeout-sec` (600)、`--seed` (42)。それ以外 (temperature 0、num_ctx 16384、リクエストのタイムアウト、最大応答バイト数、最大ターン数など) は `src/constants.ts` の固定値で、すべて trace の `run_start` に記録します。
+
+例: `npm run probe -- --max-requests 30`
+
+## 再現性
+
+決定的な部分:
+
+- verify / export / regression。同じ trace と同じ Juice Shop の状態なら同じ結果になります。
+- template の `id` は request と matcher のハッシュ (`probe-<12 桁>`) です。title や rationale は含めないので、同じ内容を再 export しても重複しません。
+
+非決定的な部分:
+
+- probe。seed と temperature 0 を指定して trace に記録しますが、Ollama のモデル・量子化・ハードウェア・サーバのバージョンで結果が変わりえます。モデルの digest も trace に記録します。同じ結果を保証するものではありません。
+- 対象アプリの状態。Juice Shop は操作 (ユーザ登録など) で状態が変わります。`env:up` で毎回作り直すのは、そのためです。登録のような非冪等な request は、2 回目の再送で結果が変わり rejected になることがあります。
+- nuclei は fetch と違うデフォルトヘッダ (User-Agent など) で送ります。応答がそれに依存する finding では、verify で通っても regression で一致しないことがあります。
+
+## ファイル構成
+
+```
+src/http/        ガード付きクライアント、許可リスト、path / ヘッダの検査
+src/probe/       エージェントループ、tool 定義と引数検証、trace、Ollama 接続
+src/verify/      trace の読み込み、再送、findings.json
+src/export/      nuclei テンプレート生成
+src/eval/        Juice Shop のチャレンジ状況
+src/regression/  regression の合否判定
+targets.json     許可する origin と、probe が拒否する path
+findings/        export 済みの nuclei テンプレート (git 管理)
+compose.yaml     juice-shop と regression (profile: regression)
+```
+
+`.gitignore`: `node_modules/`、`runs/` (trace と findings.json)、`regression-results/*` (`.gitkeep` を除く)、`.env`。

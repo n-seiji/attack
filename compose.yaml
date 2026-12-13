@@ -1,0 +1,44 @@
+services:
+  juice-shop:
+    image: bkimminich/juice-shop:v20.5.0
+    # Loopback only: the vulnerable app must never be reachable from the LAN.
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - default
+      - regression-net
+    healthcheck:
+      test:
+        - CMD
+        - /nodejs/bin/node
+        - -e
+        - "fetch('http://localhost:3000/rest/admin/application-version').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  regression:
+    image: projectdiscovery/nuclei:v3.11.1
+    profiles: ["regression"]
+    # Only the internal network: a template that somehow points elsewhere cannot leave the host.
+    networks:
+      - regression-net
+    volumes:
+      - ./findings:/templates:ro
+    command:
+      - -t
+      - /templates
+      - -u
+      - http://juice-shop:3000
+      # JSONL goes to stdout and the npm script redirects it into regression-results/: nuclei's own
+      # -output/-jsonl-export intermittently failed or hung on the bind-mounted file.
+      - -jsonl
+      - -disable-update-check
+      # The internal network has no route out, so nuclei's OAST (interactsh) server lookup would only wait for a timeout.
+      - -no-interactsh
+      - -no-color
+
+networks:
+  regression-net:
+    internal: true
