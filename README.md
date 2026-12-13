@@ -37,7 +37,7 @@ verify が確認するのは「同じリクエストで matcher が毎回成り�
 
 ```sh
 npm install
-ollama pull qwen3:8b      # Ollama サーバが 127.0.0.1:11434 で動いていること
+ollama pull qwen3:14b     # Ollama サーバが 127.0.0.1:11434 で動いていること
 npm run env:up            # Juice Shop を作り直して起動 (healthy になるまで待つ)
 ```
 
@@ -57,7 +57,7 @@ TypeScript は Node の type stripping でそのまま実行します (フラグ
 | `npm run eval` | Juice Shop の solved チャレンジ数と一覧を表示してスナップショットを保存。probe の後に `npm run eval -- --before <スナップショット>` で前後を比較 |
 | `npm test` / `npm run typecheck` | `node --test` / `tsc --noEmit` |
 
-`probe` のオプション: `--model` (qwen3:8b)、`--target`、`--max-requests` (50)、`--run-timeout-sec` (600)、`--seed` (42)。それ以外 (temperature 0、num_ctx 16384、リクエストのタイムアウト、最大応答バイト数、最大ターン数など) は `src/constants.ts` の固定値で、すべて trace の `run_start` に記録します。
+`probe` のオプション: `--model` (qwen3:14b)、`--target`、`--max-requests` (50)、`--run-timeout-sec` (600)、`--seed` (42)。それ以外 (temperature 0.7、num_ctx 16384、リクエストのタイムアウト、最大応答バイト数、最大ターン数など) は `src/constants.ts` の固定値で、すべて trace の `run_start` に記録します。
 
 例: `npm run probe -- --max-requests 30`
 
@@ -70,7 +70,9 @@ TypeScript は Node の type stripping でそのまま実行します (フラグ
 
 非決定的な部分:
 
-- probe。seed と temperature 0 を指定して trace に記録しますが、Ollama のモデル・量子化・ハードウェア・サーバのバージョンで結果が変わりえます。モデルの digest も trace に記録します。同じ結果を保証するものではありません。
+- probe。同じモデル (digest を trace に記録) と seed なら、モデルへの入力が同じである限り同じ探索になります (確認済み)。ただし Juice Shop は起動のたびに DB の `createdAt` などに現在時刻を入れるので、それを含む応答を見た時点から入力が変わり、探索が分かれます。探索の再現性は保証せず、再現性は (2)(3) と regression で担保します。
+  - 入力を揃えるために、応答の `date` ヘッダはモデルに見せず (trace には残す)、モデルが返したツール引数はキー順を揃えてから履歴に戻します。
+  - temperature 0 だと qwen3 が同じリクエストを繰り返したり、Ollama が `token repeat limit` で生成を中断したりしたため 0.7 にしています。生成の中断は `llm_error` として run を終え、それまでの finding は verify に回せます。
 - 対象アプリの状態。Juice Shop は操作 (ユーザ登録など) で状態が変わります。`env:up` で毎回作り直すのは、そのためです。登録のような非冪等な request は、2 回目の再送で結果が変わり rejected になることがあります。
 - nuclei は fetch と違うデフォルトヘッダ (User-Agent など) で送ります。応答がそれに依存する finding では、verify で通っても regression で一致しないことがあります。
 

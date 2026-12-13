@@ -1,6 +1,6 @@
 import type { Finding } from "../finding.ts";
 import type { GuardedClient } from "../http/client.ts";
-import type { ChatFn, ChatMessage } from "./chat.ts";
+import { LlmError, type ChatFn, type ChatMessage } from "./chat.ts";
 import { INITIAL_USER_MESSAGE, NO_TOOL_CALL_NUDGE, SYSTEM_PROMPT } from "./prompt.ts";
 import { createToolSession, type StopReason } from "./tool-handlers.ts";
 import type { TraceWriter } from "./trace.ts";
@@ -17,6 +17,7 @@ export interface AgentDeps {
 export interface AgentResult {
   readonly stopReason: StopReason;
   readonly summary?: string;
+  readonly error?: string;
   readonly findings: readonly Finding[];
   readonly requestsUsed: number;
 }
@@ -35,15 +36,28 @@ export const runAgent = async (deps: AgentDeps): Promise<AgentResult> => {
   ];
   messages.forEach((m) => trace.write("llm_message", { message: m }));
 
-  const finish = (stopReason: StopReason, summary?: string): AgentResult => {
-    trace.write("stop", { reason: stopReason, requests_used: client.requestsUsed(), ...(summary && { summary }) });
-    return { stopReason, ...(summary && { summary }), findings: session.findings(), requestsUsed: client.requestsUsed() };
+  const finish = (stopReason: StopReason, summary?: string, error?: string): AgentResult => {
+    trace.write("stop", {
+      reason: stopReason,
+      requests_used: client.requestsUsed(),
+      ...(summary && { summary }),
+      ...(error && { error }),
+    });
+    return {
+      stopReason,
+      ...(summary && { summary }),
+      ...(error && { error }),
+      findings: session.findings(),
+      requestsUsed: client.requestsUsed(),
+    };
   };
 
+  let repliesReceived = 0;
   try {
     for (let turn = 0; turn < limits.maxTurns; turn++) {
       if (signal.aborted) return finish("timeout");
       const reply = await chat(messages);
+      repliesReceived += 1;
       trace.write("llm_message", { message: reply });
       messages.push(reply);
 
@@ -63,8 +77,11 @@ export const runAgent = async (deps: AgentDeps): Promise<AgentResult> => {
     }
     return finish("max_turns");
   } catch (error) {
-    // The only error treated as a normal stop is our own timeout abort; anything else propagates.
+    // Our own timeout, and the model aborting a generation mid-run, end the run with the findings so far kept for
+    // verify. An error on the very first reply is a setup problem (model without tool support, model not loadable),
+    // not an aborted run, so it propagates like unreachable servers and our own bugs.
     if (signal.aborted) return finish("timeout");
+    if (error instanceof LlmError && repliesReceived > 0) return finish("llm_error", undefined, error.message);
     throw error;
   }
 };

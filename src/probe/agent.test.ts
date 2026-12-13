@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { startServer, type TestServer } from "../testing/server.ts";
 import { createGuardedClient } from "../http/client.ts";
 import { runAgent } from "./agent.ts";
-import type { ChatFn, ChatMessage } from "./chat.ts";
+import { LlmError, type ChatFn, type ChatMessage } from "./chat.ts";
 import { createTraceWriter } from "./trace.ts";
 
 let app: TestServer;
@@ -51,6 +51,57 @@ const traceEvents = (dir: string): Array<Record<string, unknown>> =>
 const GET = (path: string) => call("http_request", { method: "GET", path });
 
 describe("probe agent", () => {
+  test("モデルが生成を中断するエラーを返した場合、それまでの finding を残して llm_error で止まる", async () => {
+    const s = setup(10);
+    const replies = [
+      GET("/a"),
+      call("report_finding", {
+        title: "t",
+        owasp_category: "A05",
+        request_id: "r1",
+        severity: "low",
+        matcher: { body_contains: ["vulnerable"] },
+        rationale: "r",
+      }),
+    ];
+    let i = 0;
+    const chat: ChatFn = async () => {
+      const reply = replies[i++];
+      if (!reply) throw new LlmError("prediction aborted, token repeat limit reached");
+      return reply;
+    };
+    const result = await runAgent({ ...s, chat, limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 } });
+    assert.equal(result.stopReason, "llm_error");
+    assert.equal(result.findings.length, 1);
+    const stop = traceEvents(s.dir).find((e) => e["type"] === "stop");
+    assert.match(String(stop?.["error"]), /token repeat limit/);
+  });
+
+  test("最初の応答からモデルがエラーを返した場合 (ツール非対応のモデルなど)、run を正常終了にせずエラーにする", async () => {
+    const s = setup(10);
+    const chat: ChatFn = async () => {
+      throw new LlmError("registry.ollama.ai/library/gemma2 does not support tools");
+    };
+    await assert.rejects(
+      runAgent({ ...s, chat, limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 } }),
+      /does not support tools/,
+    );
+  });
+  test("モデルに見せる応答には、実行ごとに変わる date ヘッダを含めない", async () => {
+    const s = setup(10);
+    const seen: (readonly ChatMessage[])[] = [];
+    const replies = [GET("/a"), call("finish", { summary: "done" })];
+    const chat: ChatFn = async (messages) => {
+      seen.push(messages);
+      return replies[seen.length - 1] ?? call("finish", { summary: "done" });
+    };
+    await runAgent({ ...s, chat, limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 } });
+    const toolMessage = seen.at(-1)?.find((m) => m.role === "tool");
+    assert.ok(toolMessage);
+    const shown: { headers: Record<string, string> } = JSON.parse(toolMessage.content);
+    assert.equal(shown.headers["date"], undefined);
+    assert.ok(shown.headers["content-length"]);
+  });
   test("リクエスト予算を使い切ると止まり、それ以上送らない", async () => {
     const s = setup(2);
     const result = await runAgent({

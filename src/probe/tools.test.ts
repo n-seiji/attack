@@ -36,6 +36,10 @@ describe("http_request の引数検証", () => {
   test("headers の値が string でないと失敗する", () => {
     assert.throws(() => parseHttpRequestArgs({ method: "GET", path: "/", headers: { a: 1 } }), /headers\.a/);
   });
+  test("モデルが空の既定値 (body: \"\" や null、headers: {}) を埋めてきた場合、省略と同じに扱う", () => {
+    assert.deepEqual(parseHttpRequestArgs({ method: "GET", path: "/", headers: {}, body: "" }), { method: "GET", path: "/" });
+    assert.deepEqual(parseHttpRequestArgs({ method: "GET", path: "/", headers: null, body: null }), { method: "GET", path: "/" });
+  });
   test("GET に body は付けられない", () => {
     assert.throws(() => parseHttpRequestArgs({ method: "GET", path: "/", body: "x" }), /body/);
   });

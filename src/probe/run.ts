@@ -69,7 +69,7 @@ export const runProbe = async (argv: string[]): Promise<void> => {
       signal: abort.signal,
       limits: { maxTurns: DEFAULTS.maxTurns, llmBodyBytes: DEFAULTS.llmBodyBytes, traceBodyBytes: DEFAULTS.traceBodyBytes },
     });
-    out(`停止理由: ${result.stopReason}\nリクエスト数: ${result.requestsUsed}\n報告された finding: ${result.findings.length} 件`);
+    out(`停止理由: ${result.stopReason}${result.error ? ` (${result.error})` : ""}\nリクエスト数: ${result.requestsUsed}\n報告された finding: ${result.findings.length} 件`);
     result.findings.forEach((x, i) => out(`  f${i + 1}: [${x.severity}] ${x.title} (${x.owasp_category})`));
     out(`次: npm run verify -- --run ${runDir}`);
   } finally {

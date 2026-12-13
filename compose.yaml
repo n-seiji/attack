@@ -35,8 +35,6 @@ services:
       # -output/-jsonl-export intermittently failed or hung on the bind-mounted file.
       - -jsonl
       - -disable-update-check
-      # The internal network has no route out, so nuclei's OAST (interactsh) server lookup would only wait for a timeout.
-      - -no-interactsh
       - -no-color
 
 networks:

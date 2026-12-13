@@ -25,8 +25,14 @@ const argsObject = (raw: unknown, tool: string): JsonObject =>
 const hasContentType = (headers: Readonly<Record<string, string>> | undefined): boolean =>
   Object.keys(headers ?? {}).some((name) => name.toLowerCase() === "content-type");
 
+// Models often fill optional parameters with empty defaults; rejecting those made them retry the same call forever.
+const isEmptyDefault = (value: unknown): boolean =>
+  value === null || value === "" || (typeof value === "object" && Object.keys(value).length === 0);
+
 export const parseHttpRequestArgs = (raw: unknown): RequestSpec => {
-  const obj = argsObject(raw, "http_request");
+  const obj = Object.fromEntries(
+    Object.entries(argsObject(raw, "http_request")).filter(([, v]) => !isEmptyDefault(v)),
+  );
   const method = asOneOf(obj["method"], HTTP_METHODS, "http_request.method");
   const path = asNonEmptyString(obj["path"], "http_request.path");
   const headers = optional(obj, "headers", (v) => asStringRecord(v, "http_request.headers"));

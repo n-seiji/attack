@@ -1,3 +1,4 @@
+import { VOLATILE_RESPONSE_HEADERS } from "../constants.ts";
 import type { Finding } from "../finding.ts";
 import { BlockedRequestError, BudgetExceededError, RequestFailedError, type GuardedClient } from "../http/client.ts";
 import { truncateUtf8 } from "../text.ts";
@@ -6,7 +7,7 @@ import type { ToolCall } from "./chat.ts";
 import { isToolName, parseFinishArgs, parseHttpRequestArgs, parseReportFindingArgs } from "./tools.ts";
 import { traceBody, type TraceWriter } from "./trace.ts";
 
-export type StopReason = "finish" | "request_budget_exhausted" | "timeout" | "max_turns";
+export type StopReason = "finish" | "request_budget_exhausted" | "timeout" | "max_turns" | "llm_error";
 
 export interface ToolOutcome {
   /** text returned to the model as the tool result */
@@ -70,7 +71,9 @@ export const createToolSession = (deps: ToolSessionDeps): ToolSession => {
         result: JSON.stringify({
           request_id: id,
           status: res.status,
-          headers: res.headers,
+          headers: Object.fromEntries(
+            Object.entries(res.headers).filter(([name]) => !VOLATILE_RESPONSE_HEADERS.includes(name)),
+          ),
           body: visible.text,
           body_truncated: visible.truncated || res.bodyTruncated,
         }),

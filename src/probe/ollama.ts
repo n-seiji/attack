@@ -1,7 +1,7 @@
 import { Ollama, type Message } from "ollama";
 import { UserError } from "../errors.ts";
 import { asNonEmptyString, asObject, asOneOf, asString, ValidationError } from "../validation.ts";
-import type { ChatFn, ChatMessage, ToolCall } from "./chat.ts";
+import { LlmError, type ChatFn, type ChatMessage, type ToolCall } from "./chat.ts";
 import { TOOL_DEFINITIONS } from "./tools.ts";
 
 export interface ModelConfig {
@@ -26,7 +26,8 @@ const withConnectionError = async <T>(host: string, signal: AbortSignal, call: (
   try {
     return await call();
   } catch (error) {
-    if ((error instanceof Error && "status_code" in error) || signal.aborted) throw error;
+    if (signal.aborted) throw error;
+    if (error instanceof Error && "status_code" in error) throw new LlmError(error.message, { cause: error });
     throw new UserError(`Ollama (${host}) に接続できません`, { cause: error });
   }
 };
@@ -61,8 +62,23 @@ const parseAssistantMessage = (raw: unknown): ChatMessage => {
   };
 };
 
+// Ollama returns tool-call arguments with an unstable key order. Echoing that order back would change the next
+// prompt between runs, so the same seed would no longer give the same exploration.
+const canonicalObject = (obj: object): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(obj)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => [k, canonical(v)]),
+  );
+
+const canonical = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (typeof value !== "object" || value === null) return value;
+  return canonicalObject(value);
+};
+
 const toArguments = (raw: unknown): Record<string, unknown> =>
-  typeof raw === "object" && raw !== null && !Array.isArray(raw) ? Object.fromEntries(Object.entries(raw)) : {};
+  typeof raw === "object" && raw !== null && !Array.isArray(raw) ? canonicalObject(raw) : {};
 
 const toOllamaMessage = (m: ChatMessage): Message => ({
   role: m.role,
