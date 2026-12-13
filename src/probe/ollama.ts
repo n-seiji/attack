@@ -10,6 +10,7 @@ export interface ModelConfig {
   readonly temperature: number;
   readonly seed: number;
   readonly numCtx: number;
+  readonly numPredict: number;
 }
 
 // Our own timeout reaches Ollama calls through the client's fetch, since non-streaming chat has no abort hook.
@@ -52,13 +53,15 @@ const parseToolCalls = (raw: unknown): ToolCall[] | undefined => {
 
 /** Validates the Ollama response at the boundary and converts it to our message type. */
 const parseAssistantMessage = (raw: unknown): ChatMessage => {
-  const message = asObject(asObject(raw, "ollama response")["message"], "ollama response.message");
+  const response = asObject(raw, "ollama response");
+  const message = asObject(response["message"], "ollama response.message");
   asOneOf(message["role"], ["assistant"], "ollama response.message.role");
   const tool_calls = parseToolCalls(message["tool_calls"]);
   return {
     role: "assistant",
     content: asString(message["content"] ?? "", "ollama response.message.content"),
     ...(tool_calls && { tool_calls }),
+    ...(response["done_reason"] === "length" && { truncated: true }),
   };
 };
 
@@ -100,7 +103,12 @@ export const createOllamaChat =
         stream: false,
         // qwen3 "thinking" would burn the small context budget on hidden reasoning.
         think: false,
-        options: { temperature: config.temperature, seed: config.seed, num_ctx: config.numCtx },
+        options: {
+          temperature: config.temperature,
+          seed: config.seed,
+          num_ctx: config.numCtx,
+          num_predict: config.numPredict,
+        },
       }),
     );
     return parseAssistantMessage(response);

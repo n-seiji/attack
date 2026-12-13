@@ -7,6 +7,11 @@ import type { ToolCall } from "./chat.ts";
 import { isToolName, parseFinishArgs, parseHttpRequestArgs, parseReportFindingArgs } from "./tools.ts";
 import { traceBody, type TraceWriter } from "./trace.ts";
 
+// Seen with qwen3: it quotes HTML error pages with entities decoded (`"` for `&quot;`) and retries the same wrong
+// string; a bare "not found" did not get it to change the matcher.
+const MATCHER_NOT_FOUND_HINT =
+  "Copy the string verbatim from the response body, including HTML escaping such as &quot; or &#39; (do not decode it). A shorter distinctive part, such as an error code, is fine.";
+
 export type StopReason = "finish" | "request_budget_exhausted" | "timeout" | "max_turns" | "llm_error";
 
 export interface ToolOutcome {
@@ -101,7 +106,7 @@ export const createToolSession = (deps: ToolSessionDeps): ToolSession => {
     const missing = finding.matcher.body_contains.find((s) => !response.visibleBody.includes(s));
     if (missing !== undefined) {
       throw new ValidationError(
-        `report_finding.matcher.body_contains: ${JSON.stringify(missing)} は ${finding.request_id} の応答 body に含まれていません`,
+        `report_finding.matcher.body_contains: ${JSON.stringify(missing)} は ${finding.request_id} の応答 body に含まれていません\n${MATCHER_NOT_FOUND_HINT}`,
       );
     }
     findings.push(finding);
