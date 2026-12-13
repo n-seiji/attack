@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { startServer, type TestServer } from "../testing/server.ts";
 import { createGuardedClient } from "../http/client.ts";
 import { runAgent } from "./agent.ts";
-import { INITIAL_USER_MESSAGE } from "./prompt.ts";
+import { INITIAL_USER_MESSAGE, NO_TOOL_CALL_NUDGE, TRUNCATED_NUDGE } from "./prompt.ts";
 import { LlmError, type ChatFn, type ChatMessage } from "./chat.ts";
 import { createTraceWriter } from "./trace.ts";
 
@@ -88,18 +88,22 @@ describe("probe agent", () => {
       /does not support tools/,
     );
   });
-  test("返答が出力の上限で切れた場合、ツールを呼ばなかった扱いではなく、短くしてやり直すよう伝える", async () => {
-    const s = setup(5);
-    const seen: (readonly ChatMessage[])[] = [];
-    const replies: ChatMessage[] = [{ role: "assistant", content: "<tool_call>{\"na", truncated: true }];
-    const chat: ChatFn = async (messages) => {
-      seen.push([...messages]);
-      return replies[seen.length - 1] ?? call("finish", { summary: "done" });
+  test("ツール呼び出しの無い返答には、上限で切れたかどうかで違う催促を返し、切れたことは trace に残す", async () => {
+    const nudgeAfter = async (reply: ChatMessage) => {
+      const s = setup(5);
+      const seen: (readonly ChatMessage[])[] = [];
+      const chat: ChatFn = async (messages) => {
+        seen.push([...messages]);
+        return seen.length === 1 ? reply : call("finish", { summary: "done" });
+      };
+      await runAgent({ ...s, chat, limits: { maxTurns: 5, llmBodyBytes: 4096, traceBodyBytes: 4096 } });
+      return { nudge: seen[1]?.at(-1)?.content, events: traceEvents(s.dir) };
     };
-    await runAgent({ ...s, chat, limits: { maxTurns: 5, llmBodyBytes: 4096, traceBodyBytes: 4096 } });
-    const nudge = seen[1]?.at(-1);
-    assert.equal(nudge?.role, "user");
-    assert.match(nudge?.content ?? "", /cut off/);
+    const cut = await nudgeAfter({ role: "assistant", content: "<tool_call>{\"na", truncated: true });
+    assert.equal(cut.nudge, TRUNCATED_NUDGE);
+    assert.ok(cut.events.some((e) => JSON.stringify(e["message"]).includes('"truncated":true')));
+    const chose = await nudgeAfter({ role: "assistant", content: "thinking out loud" });
+    assert.equal(chose.nudge, NO_TOOL_CALL_NUDGE);
   });
   test("モデルに見せる応答には、実行ごとに変わる date ヘッダを含めない", async () => {
     const s = setup(10);
