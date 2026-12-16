@@ -5,7 +5,7 @@ description: Use when the user wants to security-test their own local/dev web ap
 
 # security-probe
 
-このリポジトリの probe パイプラインで、**ユーザー自身のローカル / 開発環境**のアプリを検査する。Claude が計画とトリアージを担当し、探索は local LLM (Ollama)、再現確認と回帰は決定的なコードが行う。
+このリポジトリの probe パイプラインで、**ユーザー自身のローカル / 開発環境**のアプリを検査する。エージェントが計画とトリアージを担当し、探索は local LLM (Ollama)、再現確認と回帰は決定的なコードが行う。
 
 ## 手順
 
