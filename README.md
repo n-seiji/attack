@@ -61,9 +61,9 @@ TypeScript は Node の type stripping でそのまま実行します (フラグ
 
 例: `npm run probe -- --max-requests 30`
 
-## Claude による計画
+## エージェントによる計画
 
-Claude Code が対象のソースや API を読んで計画 (`plans/<日付>-<対象>.md`) を書き、`npm run probe -- --plan <計画>` で探索の指針として渡せます。計画 → probe → verify → トリアージ → export → regression の手順は、プロジェクトの skill `.claude/skills/security-probe/SKILL.md` にあります。例は `plans/juice-shop-example.md`。
+Claude Code または Codex が対象のソースや API を読んで計画 (`plans/<日付>-<対象>.md`) を書き、`npm run probe -- --plan <計画>` で探索の指針として渡せます。計画 → probe → verify → トリアージ → export → regression の手順は、共通の `security-probe` skill にあります。実体は `.claude/skills/security-probe/` に置き、Codex 用の `.agents/skills/security-probe` から相対シンボリックリンクで参照しています。例は `plans/juice-shop-example.md`。
 
 計画は安全性を変えません。許可リスト、`deniedPaths`、予算はコード (ガード付きクライアント) が強制し、計画に何が書かれていても緩みません。計画の path、ファイルの sha256 (`shasum -a 256` と一致)、本文は trace の `run_start` に記録します。計画を渡すと、Juice Shop 向けの開始時のヒント (`/ftp` など) は使わず計画だけを渡すので、Juice Shop 以外のアプリにも使えます。`plans/` は例以外 git 管理外です (計画に対象アプリの内部構造が入るため。本文は trace に残ります)。
 
@@ -87,7 +87,8 @@ Claude Code が対象のソースや API を読んで計画 (`plans/<日付>-<�
 ```
 src/http/        ガード付きクライアント、許可リスト、path / ヘッダの検査
 plans/           probe に渡す計画 (Markdown)
-.claude/skills/  Claude Code 用の skill (security-probe)
+.claude/skills/  Claude Code / Codex 共通の skill (security-probe)
+.agents/skills/  Codex 用の skill 参照 (相対シンボリックリンク)
 src/probe/       エージェントループ、tool 定義と引数検証、trace、Ollama 接続
 src/verify/      trace の読み込み、再送、findings.json
 src/export/      nuclei テンプレート生成
