@@ -45,6 +45,11 @@ export const FORBIDDEN_REQUEST_HEADERS = ["host", "content-length", "connection"
 // Shorter matcher strings (e.g. "a", "200") match almost any response and prove nothing.
 export const MIN_BODY_CONTAINS_LENGTH = 4;
 
+// A plan should reserve at least half of a small request budget for varying inputs, and large runs do not need
+// more than this many plain GET/HEAD requests before testing the discovered endpoints.
+export const MAX_PLAN_DISCOVERY_REQUESTS = 8;
+export const MIN_PLAN_VARIANT_REQUESTS = 4;
+
 export const NUCLEI_AUTHOR = "probe";
 export const TEMPLATE_ID_PREFIX = "probe-";
 export const TEMPLATE_ID_HASH_LENGTH = 12;

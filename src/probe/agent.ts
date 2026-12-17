@@ -1,5 +1,6 @@
 import type { Finding } from "../finding.ts";
 import type { GuardedClient } from "../http/client.ts";
+import { MAX_PLAN_DISCOVERY_REQUESTS, MIN_PLAN_VARIANT_REQUESTS } from "../constants.ts";
 import { LlmError, type ChatFn, type ChatMessage } from "./chat.ts";
 import { initialUserMessage, NO_TOOL_CALL_NUDGE, SYSTEM_PROMPT, TRUNCATED_NUDGE } from "./prompt.ts";
 import { createToolSession, type StopReason } from "./tool-handlers.ts";
@@ -26,11 +27,20 @@ export interface AgentResult {
 
 export const runAgent = async (deps: AgentDeps): Promise<AgentResult> => {
   const { chat, client, trace, signal, limits, plan } = deps;
+  const maxDiscoveryRequests =
+    plan === undefined
+      ? undefined
+      : Math.min(MAX_PLAN_DISCOVERY_REQUESTS, Math.max(1, Math.floor(client.requestLimit() / 2)));
+  const minVariantRequests =
+    maxDiscoveryRequests === undefined
+      ? undefined
+      : Math.min(MIN_PLAN_VARIANT_REQUESTS, client.requestLimit() - maxDiscoveryRequests);
   const session = createToolSession({
     client,
     trace,
     llmBodyBytes: limits.llmBodyBytes,
     traceBodyBytes: limits.traceBodyBytes,
+    ...(maxDiscoveryRequests !== undefined && { maxDiscoveryRequests, minVariantRequests }),
   });
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM_PROMPT },

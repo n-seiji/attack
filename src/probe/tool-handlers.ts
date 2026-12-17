@@ -1,6 +1,7 @@
 import { VOLATILE_RESPONSE_HEADERS } from "../constants.ts";
 import type { Finding } from "../finding.ts";
 import { BlockedRequestError, BudgetExceededError, RequestFailedError, type GuardedClient } from "../http/client.ts";
+import type { RequestSpec } from "../http/types.ts";
 import { truncateUtf8 } from "../text.ts";
 import { ValidationError } from "../validation.ts";
 import type { ToolCall } from "./chat.ts";
@@ -26,6 +27,8 @@ export interface ToolSessionDeps {
   readonly trace: TraceWriter;
   readonly llmBodyBytes: number;
   readonly traceBodyBytes: number;
+  readonly maxDiscoveryRequests?: number;
+  readonly minVariantRequests?: number;
 }
 
 interface SeenResponse {
@@ -41,10 +44,32 @@ export interface ToolSession {
 
 const errorResult = (message: string): ToolOutcome => ({ result: JSON.stringify({ error: message }) });
 
+const requestKey = (spec: RequestSpec): string =>
+  JSON.stringify({
+    method: spec.method,
+    path: spec.path,
+    headers: Object.entries(spec.headers ?? {})
+      .map(([name, value]) => [name.toLowerCase(), value] as const)
+      .sort(([a], [b]) => a.localeCompare(b)),
+    body: spec.body ?? null,
+  });
+
+const isDiscoveryRequest = (spec: RequestSpec): boolean => {
+  if (spec.method !== "GET" && spec.method !== "HEAD") return false;
+  if (spec.headers !== undefined || spec.body !== undefined || spec.path.includes("?") || spec.path.includes("%")) {
+    return false;
+  }
+  const segments = spec.path.split("/");
+  return !spec.path.includes("//") && !segments.includes(".") && !segments.includes("..");
+};
+
 export const createToolSession = (deps: ToolSessionDeps): ToolSession => {
   const seen = new Map<string, SeenResponse>();
+  const sentRequests = new Set<string>();
   const findings: Finding[] = [];
   let requestCounter = 0;
+  let discoveryRequests = 0;
+  let variantRequests = 0;
 
   const httpRequest = async (raw: unknown): Promise<ToolOutcome> => {
     const requested = parseHttpRequestArgs(raw);
@@ -59,11 +84,29 @@ export const createToolSession = (deps: ToolSessionDeps): ToolSession => {
       }
       throw error;
     }
+    const key = requestKey(spec);
+    if (sentRequests.has(key)) {
+      const error = "同じリクエストは実行済みです。method、path、headers、bodyのいずれかを変えてください。再現確認はverifyが行います";
+      deps.trace.write("request_error", { spec, error });
+      return errorResult(error);
+    }
+    if (
+      deps.maxDiscoveryRequests !== undefined &&
+      isDiscoveryRequest(requested) &&
+      discoveryRequests >= deps.maxDiscoveryRequests
+    ) {
+      const error = `通常ページの巡回上限 (${deps.maxDiscoveryRequests} 回) に達しました。残りの予算はquery、header、body、method、または異常pathを変えた検査に使ってください`;
+      deps.trace.write("request_error", { spec, error });
+      return errorResult(error);
+    }
     const id = `r${++requestCounter}`;
     // Logged only after the guard accepted it, with the normalized path that is really sent.
     deps.trace.write("request", { id, spec });
+    if (isDiscoveryRequest(requested)) discoveryRequests += 1;
     try {
       const res = await deps.client.request(spec);
+      sentRequests.add(key);
+      if (!isDiscoveryRequest(requested)) variantRequests += 1;
       const visible = truncateUtf8(res.body, deps.llmBodyBytes);
       seen.set(id, { status: res.status, visibleBody: visible.text });
       deps.trace.write("response", {
@@ -121,6 +164,11 @@ export const createToolSession = (deps: ToolSessionDeps): ToolSession => {
       if (call.name === "http_request") return await httpRequest(call.arguments);
       if (call.name === "report_finding") return reportFinding(call.arguments);
       const { summary } = parseFinishArgs(call.arguments);
+      if (deps.minVariantRequests !== undefined && variantRequests < deps.minVariantRequests) {
+        throw new ValidationError(
+          `finish: 入力を変えたリクエストをあと ${deps.minVariantRequests - variantRequests} 件送ってから終了してください`,
+        );
+      }
       return { result: "ok", stop: "finish", summary };
     } catch (error) {
       if (!(error instanceof ValidationError)) throw error;

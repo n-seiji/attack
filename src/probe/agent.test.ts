@@ -149,6 +149,74 @@ describe("probe agent", () => {
     assert.equal(app.hits.length, 2);
   });
 
+  test("同じリクエストをprobe内で繰り返さず、入力を変えたリクエストは送る", async () => {
+    const s = setup(5);
+    const result = await runAgent({
+      ...s,
+      chat: scripted([GET("/a"), GET("/a"), GET("/a?variant=1"), call("finish", { summary: "done" })]),
+      limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 },
+    });
+    assert.equal(result.stopReason, "finish");
+    assert.deepEqual(app.hits, ["GET /a", "GET /a?variant=1"]);
+    assert.equal(result.requestsUsed, 2);
+  });
+
+  test("plan付きrunは通常ページの巡回を予算の半分までにして、入力を変えた検査の予算を残す", async () => {
+    const s = setup(6);
+    const result = await runAgent({
+      ...s,
+      plan: "Test public pages, then vary their inputs.",
+      chat: scripted([
+        GET("/a"),
+        GET("/b"),
+        GET("/c"),
+        GET("/d"),
+        GET("/a?variant=1"),
+        GET("/a?variant=2"),
+        GET("/a?variant=3"),
+        call("finish", { summary: "done" }),
+      ]),
+      limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 },
+    });
+    assert.equal(result.stopReason, "finish");
+    assert.deepEqual(app.hits, [
+      "GET /a",
+      "GET /b",
+      "GET /c",
+      "GET /a?variant=1",
+      "GET /a?variant=2",
+      "GET /a?variant=3",
+    ]);
+    assert.equal(result.requestsUsed, 6);
+  });
+
+  test("plan付きrunは入力を変えた検査を4件送るまでfinishしない", async () => {
+    const s = setup(10);
+    const result = await runAgent({
+      ...s,
+      plan: "Test a public endpoint with varied inputs.",
+      chat: scripted([
+        GET("/a"),
+        call("finish", { summary: "too early" }),
+        GET("/a?variant=1"),
+        GET("/a?variant=2"),
+        GET("/a?variant=3"),
+        GET("/a?variant=4"),
+        call("finish", { summary: "done" }),
+      ]),
+      limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 },
+    });
+    assert.equal(result.stopReason, "finish");
+    assert.equal(result.summary, "done");
+    assert.deepEqual(app.hits, [
+      "GET /a",
+      "GET /a?variant=1",
+      "GET /a?variant=2",
+      "GET /a?variant=3",
+      "GET /a?variant=4",
+    ]);
+  });
+
   test("finish で止まり、summary を返す", async () => {
     const s = setup(5);
     const result = await runAgent({

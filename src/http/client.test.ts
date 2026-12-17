@@ -128,7 +128,16 @@ describe("guarded client", () => {
     );
   });
 
-  for (const path of ["/api/Challenges", "/api/challenges", "/api/Challenges/", "/api/%43hallenges", "/api//Challenges?x=1", "/api/Challenges/1"]) {
+  for (const path of [
+    "/api/Challenges",
+    "/api/challenges",
+    "/api/Challenges/",
+    "/api/%43hallenges",
+    "/api//Challenges?x=1",
+    "/api/Challenges/1",
+    "/public/..%2Fapi%2FChallenges",
+    "/public/%2E%2E%5Capi%5CChallenges",
+  ]) {
     test(`deniedPaths に一致する path を拒否する: ${path}`, async () => {
       await assert.rejects(client(LIMITS, ["/api/Challenges"]).request({ method: "GET", path }), BlockedRequestError);
       assert.deepEqual(app.hits, []);
