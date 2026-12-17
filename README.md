@@ -23,9 +23,10 @@ verify が確認するのは「同じリクエストで matcher が毎回成り�
 - **許可リスト**: `targets.json` の `allowedOrigins` (既定は `http://localhost:3000` と `http://127.0.0.1:3000` だけ)。スキーム・ホスト・ポートが完全一致しないものは拒否します。
 - **ガード付き HTTP クライアント** (`src/http/client.ts`) だけがリクエストを送ります。エージェントが渡せるのは path (と method / headers / body) だけです。path は target の origin に対して解決し、解決後の origin を再検査するので、`//evil.com/x`、絶対 URL、`\\evil.com` では抜け出せません。URL として解釈できないものも拒否します。`Host` などのヘッダは指定できません。
 - **正規化した request を記録・再送・出力します。** クライアントが解決した `pathname + search` が trace、verify、findings.json、nuclei テンプレート、id のすべてで同じになります。body を送るときは Content-Type が必須です (fetch の暗黙の `text/plain` と nuclei の差を防ぐため)。
-- **deniedPaths**: `targets.json` の `deniedPaths` (既定は `/api/Challenges`) を probe のクライアントが拒否します。LLM が採点用の課題一覧を読んで「脆弱性」にしてしまうのを防ぐためで、デコード後・大文字小文字を区別せず前方一致で判定します。`eval` だけは自分でこの一覧を読む必要があるので、拒否リストなしのクライアントを使います。
+- **deniedPaths**: `targets.json` の `deniedPaths` (既定は `/api/Challenges`) を probe のクライアントが拒否します。LLM が採点用の課題一覧を読んで「脆弱性」にしてしまうのを防ぐためで、デコード後にスラッシュ、バックスラッシュ、`.`、`..` を正規化し、大文字小文字を区別せず前方一致で判定します。`eval` だけは自分でこの一覧を読む必要があるので、拒否リストなしのクライアントを使います。
 - **リダイレクトは追従しません** (`redirect: "manual"`)。`Location` はデータとして LLM に返します。
 - **予算**: リクエスト数、全体のタイムアウト、リクエスト毎のタイムアウト、読み込む応答の最大バイト数。LLM に見せる body は 4KB に切り詰めます。
+- **計画付きprobeの探索配分**: 完全に同じ request は再送しません。通常の GET / HEAD による巡回は request 予算の半分、最大8件までにし、残りを query、header、body、method、異常 path を変えた検査に残します。入力を変えた request を最低4件 (残り予算が4件未満なら残り全部) 送るまで `finish` を拒否します。
 - **LLM の tool 引数は検証してから使います。** 不正なら理由をモデルに返し、trace にも残します。
 - すべての手順 (LLM のメッセージ、tool 呼び出し、リクエスト、応答、拒否) を `runs/<ts>/trace.jsonl` に記録します。`runs/` は gitignore 済みです。
 - export もガードを通ります。guard が拒否する path / ヘッダ、`{{` を含む request / matcher (nuclei の変数展開と衝突する) は export できません。

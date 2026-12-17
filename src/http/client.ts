@@ -11,6 +11,7 @@ export interface GuardedClient {
   readonly resolve: (spec: RequestSpec) => RequestSpec;
   readonly request: (spec: RequestSpec) => Promise<HttpResponse>;
   readonly requestsUsed: () => number;
+  readonly requestLimit: () => number;
 }
 
 interface GuardedClientOptions {
@@ -97,5 +98,5 @@ export const createGuardedClient = (options: GuardedClientOptions): GuardedClien
     }
   };
 
-  return { resolve, request, requestsUsed: () => used };
+  return { resolve, request, requestsUsed: () => used, requestLimit: () => limits.maxRequests };
 };

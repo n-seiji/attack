@@ -30,7 +30,13 @@ export const normalizedPath = (url: URL): string => url.pathname + url.search;
 // Compared decoded and case-insensitively because the target (Express) routes "/api/%43hallenges" and "/API/challenges" alike.
 const comparable = (pathname: string): string => {
   try {
-    return decodeURIComponent(pathname).toLowerCase().replace(/\/+/g, "/");
+    const segments: string[] = [];
+    for (const segment of decodeURIComponent(pathname).toLowerCase().replaceAll("\\", "/").split("/")) {
+      if (segment === "" || segment === ".") continue;
+      if (segment === "..") segments.pop();
+      else segments.push(segment);
+    }
+    return `/${segments.join("/")}`;
   } catch (cause) {
     throw new BlockedRequestError(`path をデコードできません: ${JSON.stringify(pathname)}`, { cause });
   }
