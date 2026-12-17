@@ -1,3 +1,23 @@
+---
+requests:
+  - method: GET
+    path: /
+  - method: GET
+    path: /rest/products/search?q=apple
+  - method: GET
+    path: /rest/products/search?q=apple%27
+  - method: GET
+    path: /api/Feedbacks
+  - method: GET
+    path: /api/Users
+  - method: GET
+    path: /ftp
+  - method: GET
+    path: /definitely-not-found
+  - method: HEAD
+    path: /ftp
+---
+
 # Test plan: OWASP Juice Shop (http://127.0.0.1:3000)
 
 Scope: only paths on the target origin. No brute force, no flooding.

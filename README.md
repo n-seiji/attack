@@ -66,7 +66,25 @@ TypeScript は Node の type stripping でそのまま実行します (フラグ
 
 Claude Code または Codex が対象のソースや API を読んで計画 (`plans/<日付>-<対象>.md`) を書き、`npm run probe -- --plan <計画>` で探索の指針として渡せます。計画 → probe → verify → トリアージ → export → regression の手順は、共通の `security-probe` skill にあります。実体は `.claude/skills/security-probe/` に置き、Codex 用の `.agents/skills/security-probe` から相対シンボリックリンクで参照しています。例は `plans/juice-shop-example.md`。
 
-計画は安全性を変えません。許可リスト、`deniedPaths`、予算はコード (ガード付きクライアント) が強制し、計画に何が書かれていても緩みません。計画の path、ファイルの sha256 (`shasum -a 256` と一致)、本文は trace の `run_start` に記録します。計画を渡すと、Juice Shop 向けの開始時のヒント (`/ftp` など) は使わず計画だけを渡すので、Juice Shop 以外のアプリにも使えます。`plans/` は例以外 git 管理外です (計画に対象アプリの内部構造が入るため。本文は trace に残ります)。
+計画の先頭に YAML front matter の `requests` を置くと、LLM の最初の応答より前に全件を順番どおり実行します。
+
+```yaml
+---
+requests:
+  - method: GET
+    path: /search?q=baseline
+  - method: GET
+    path: /search?q=baseline%27
+  - method: HEAD
+    path: /company
+    headers:
+      Accept: text/html
+---
+```
+
+必須 request は LLM の自由探索と同じガード付きクライアントを通ります。許可リスト、`deniedPaths`、header 検査、予算は緩みません。必須件数が予算を超える場合、拒否 path を含む場合、正規化後に重複する場合は1件も送らず失敗します。429応答では `Retry-After` の秒数だけ次の必須 request を待ちます。header が無い場合は1秒、待機上限は60秒です。front matter がない計画は従来どおりガイダンスだけとして扱います。
+
+計画の path、ファイルの sha256 (`shasum -a 256` と一致)、本文、必須 request は trace の `run_start` に記録します。計画を渡すと、Juice Shop 向けの開始時のヒント (`/ftp` など) は使わず計画だけを渡すので、Juice Shop 以外のアプリにも使えます。`plans/` は例以外 git 管理外です (計画に対象アプリの内部構造が入るため。本文は trace に残ります)。
 
 ## 再現性
 

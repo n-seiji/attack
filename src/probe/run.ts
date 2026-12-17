@@ -72,7 +72,7 @@ export const runProbe = async (argv: string[]): Promise<void> => {
       client,
       trace,
       signal: abort.signal,
-      ...(plan && { plan: plan.text }),
+      ...(plan && { plan: plan.text, requiredRequests: plan.requests }),
       limits: { maxTurns: DEFAULTS.maxTurns, llmBodyBytes: DEFAULTS.llmBodyBytes, traceBodyBytes: DEFAULTS.traceBodyBytes },
     });
     out(`停止理由: ${result.stopReason}${result.error ? ` (${result.error})` : ""}\nリクエスト数: ${result.requestsUsed}\n報告された finding: ${result.findings.length} 件`);

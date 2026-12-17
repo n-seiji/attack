@@ -1,4 +1,4 @@
-import { VOLATILE_RESPONSE_HEADERS } from "../constants.ts";
+import { DEFAULT_RATE_LIMIT_WAIT_MS, MAX_RATE_LIMIT_WAIT_MS, VOLATILE_RESPONSE_HEADERS } from "../constants.ts";
 import type { Finding } from "../finding.ts";
 import { BlockedRequestError, BudgetExceededError, RequestFailedError, type GuardedClient } from "../http/client.ts";
 import type { RequestSpec } from "../http/types.ts";
@@ -20,6 +20,7 @@ export interface ToolOutcome {
   readonly result: string;
   readonly stop?: StopReason;
   readonly summary?: string;
+  readonly waitBeforeNextRequestMs?: number;
 }
 
 export interface ToolSessionDeps {
@@ -38,13 +39,20 @@ interface SeenResponse {
 }
 
 export interface ToolSession {
-  readonly handle: (call: ToolCall) => Promise<ToolOutcome>;
+  readonly handle: (call: ToolCall, options?: Readonly<{ required?: boolean }>) => Promise<ToolOutcome>;
   readonly findings: () => readonly Finding[];
 }
 
 const errorResult = (message: string): ToolOutcome => ({ result: JSON.stringify({ error: message }) });
 
-const requestKey = (spec: RequestSpec): string =>
+const rateLimitWaitMs = (status: number, retryAfter: string | undefined): number | undefined => {
+  if (status !== 429) return undefined;
+  const seconds = Number(retryAfter);
+  if (!Number.isFinite(seconds) || seconds <= 0) return DEFAULT_RATE_LIMIT_WAIT_MS;
+  return Math.min(Math.ceil(seconds * 1000), MAX_RATE_LIMIT_WAIT_MS);
+};
+
+export const requestKey = (spec: RequestSpec): string =>
   JSON.stringify({
     method: spec.method,
     path: spec.path,
@@ -71,7 +79,7 @@ export const createToolSession = (deps: ToolSessionDeps): ToolSession => {
   let discoveryRequests = 0;
   let variantRequests = 0;
 
-  const httpRequest = async (raw: unknown): Promise<ToolOutcome> => {
+  const httpRequest = async (raw: unknown, required: boolean): Promise<ToolOutcome> => {
     const requested = parseHttpRequestArgs(raw);
     let spec;
     try {
@@ -85,13 +93,14 @@ export const createToolSession = (deps: ToolSessionDeps): ToolSession => {
       throw error;
     }
     const key = requestKey(spec);
-    if (sentRequests.has(key)) {
+    if (!required && sentRequests.has(key)) {
       const error = "同じリクエストは実行済みです。method、path、headers、bodyのいずれかを変えてください。再現確認はverifyが行います";
       deps.trace.write("request_error", { spec, error });
       return errorResult(error);
     }
     if (
       deps.maxDiscoveryRequests !== undefined &&
+      !required &&
       isDiscoveryRequest(requested) &&
       discoveryRequests >= deps.maxDiscoveryRequests
     ) {
@@ -115,6 +124,7 @@ export const createToolSession = (deps: ToolSessionDeps): ToolSession => {
         headers: res.headers,
         ...traceBody(res.body, deps.traceBodyBytes),
       });
+      const waitBeforeNextRequestMs = rateLimitWaitMs(res.status, res.headers["retry-after"]);
       return {
         result: JSON.stringify({
           request_id: id,
@@ -125,6 +135,7 @@ export const createToolSession = (deps: ToolSessionDeps): ToolSession => {
           body: visible.text,
           body_truncated: visible.truncated || res.bodyTruncated,
         }),
+        ...(waitBeforeNextRequestMs !== undefined && { waitBeforeNextRequestMs }),
       };
     } catch (error) {
       if (error instanceof RequestFailedError) {
@@ -157,11 +168,11 @@ export const createToolSession = (deps: ToolSessionDeps): ToolSession => {
     return { result: JSON.stringify({ accepted: true, finding_id: `f${findings.length}` }) };
   };
 
-  const handle = async (call: ToolCall): Promise<ToolOutcome> => {
+  const handle = async (call: ToolCall, options: Readonly<{ required?: boolean }> = {}): Promise<ToolOutcome> => {
     deps.trace.write("tool_call", { name: call.name, arguments: call.arguments });
     try {
       if (!isToolName(call.name)) throw new ValidationError(`未知のツール ${JSON.stringify(call.name)} です`);
-      if (call.name === "http_request") return await httpRequest(call.arguments);
+      if (call.name === "http_request") return await httpRequest(call.arguments, options.required === true);
       if (call.name === "report_finding") return reportFinding(call.arguments);
       const { summary } = parseFinishArgs(call.arguments);
       if (deps.minVariantRequests !== undefined && variantRequests < deps.minVariantRequests) {
