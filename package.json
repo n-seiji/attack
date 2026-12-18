@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "engines": {
-    "node": ">=26"
+    "node": ">=26.15.1"
   },
   "dependencies": {
     "ollama": "^0.6.4",

@@ -34,7 +34,7 @@ verify が確認するのは「同じリクエストで matcher が毎回成り�
 
 ## セットアップ
 
-必要なもの: Node 26 (mise)、Docker (OrbStack など)、Ollama。
+必要なもの: Node 26.15.1 以上 (mise)、Docker (OrbStack など)、Ollama。
 
 ```sh
 npm install
