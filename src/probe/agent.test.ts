@@ -12,7 +12,14 @@ import { createTraceWriter } from "./trace.ts";
 
 let app: TestServer;
 beforeEach(async () => {
-  app = await startServer((_req, res) => res.end("hello vulnerable world"));
+  app = await startServer((req, res) => {
+    if (req.url === "/limited") {
+      res.writeHead(429, { "retry-after": "1" });
+      res.end("rate limited");
+      return;
+    }
+    res.end("hello vulnerable world");
+  });
 });
 afterEach(() => app.close());
 
@@ -210,6 +217,146 @@ describe("probe agent", () => {
     assert.equal(result.summary, "done");
     assert.deepEqual(app.hits, [
       "GET /a",
+      "GET /a?variant=1",
+      "GET /a?variant=2",
+      "GET /a?variant=3",
+      "GET /a?variant=4",
+    ]);
+  });
+
+  test("planの必須requestをモデルの最初の応答より前に送り、応答を履歴へ渡す", async () => {
+    const s = setup(10);
+    const seen: (readonly ChatMessage[])[] = [];
+    const result = await runAgent({
+      ...s,
+      plan: "Inspect the required responses, then finish.",
+      requiredRequests: [
+        { method: "GET", path: "/a?variant=1" },
+        { method: "HEAD", path: "/a?variant=1" },
+        { method: "OPTIONS", path: "/a" },
+        { method: "GET", path: "/a", headers: { Accept: "application/json" } },
+      ],
+      chat: async (messages) => {
+        seen.push([...messages]);
+        return call("finish", { summary: "done" });
+      },
+      limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 },
+    });
+    assert.equal(result.stopReason, "finish");
+    assert.equal(result.requestsUsed, 4);
+    assert.deepEqual(app.hits, ["GET /a?variant=1", "HEAD /a?variant=1", "OPTIONS /a", "GET /a"]);
+    const toolMessages = seen[0]?.filter((message) => message.role === "tool") ?? [];
+    assert.equal(toolMessages.length, 4);
+    assert.deepEqual(
+      toolMessages.map((message) => JSON.parse(message.content).request_id),
+      ["r1", "r2", "r3", "r4"],
+    );
+  });
+
+  test("必須requestが予算を超えるplanは1件も送る前に失敗する", async () => {
+    const s = setup(1);
+    await assert.rejects(
+      runAgent({
+        ...s,
+        plan: "Too many required requests.",
+        requiredRequests: [
+          { method: "GET", path: "/a?variant=1" },
+          { method: "GET", path: "/a?variant=2" },
+        ],
+        chat: async () => {
+          throw new Error("chat should not be called");
+        },
+        limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 },
+      }),
+      /必須request 2 件.*予算 1 件/,
+    );
+    assert.deepEqual(app.hits, []);
+  });
+
+  test("denied pathを含む必須requestは1件も送る前に失敗する", async () => {
+    const s = setup(5);
+    await assert.rejects(
+      runAgent({
+        ...s,
+        plan: "Contains a denied request.",
+        requiredRequests: [
+          { method: "GET", path: "/a?variant=1" },
+          { method: "GET", path: "/denied" },
+        ],
+        chat: async () => {
+          throw new Error("chat should not be called");
+        },
+        limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 },
+      }),
+      /deniedPaths/,
+    );
+    assert.deepEqual(app.hits, []);
+  });
+
+  test("正規化後に重複する必須requestは1件も送る前に失敗する", async () => {
+    const s = setup(5);
+    await assert.rejects(
+      runAgent({
+        ...s,
+        plan: "Contains duplicate requests.",
+        requiredRequests: [
+          { method: "GET", path: "/a/../b" },
+          { method: "GET", path: "/b" },
+        ],
+        chat: async () => {
+          throw new Error("chat should not be called");
+        },
+        limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 },
+      }),
+      /必須request.*重複/,
+    );
+    assert.deepEqual(app.hits, []);
+  });
+
+  test("必須requestは通常巡回上限の対象にせず全件送る", async () => {
+    const s = setup(20);
+    const requiredRequests = [
+      ...Array.from({ length: 9 }, (_, index) => ({ method: "GET" as const, path: `/baseline-${index + 1}` })),
+      ...Array.from({ length: 4 }, (_, index) => ({ method: "GET" as const, path: `/a?variant=${index + 1}` })),
+    ];
+    const result = await runAgent({
+      ...s,
+      plan: "Execute every required request.",
+      requiredRequests,
+      chat: async () => call("finish", { summary: "done" }),
+      limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 },
+    });
+    assert.equal(result.stopReason, "finish");
+    assert.equal(result.requestsUsed, 13);
+    assert.deepEqual(app.hits, [
+      ...Array.from({ length: 9 }, (_, index) => `GET /baseline-${index + 1}`),
+      ...Array.from({ length: 4 }, (_, index) => `GET /a?variant=${index + 1}`),
+    ]);
+  });
+
+  test("必須requestが429ならRetry-Afterを待ってから次を送る", async () => {
+    const s = setup(10);
+    const waits: number[] = [];
+    const result = await runAgent({
+      ...s,
+      plan: "Respect rate limits.",
+      requiredRequests: [
+        { method: "GET", path: "/limited" },
+        { method: "GET", path: "/a?variant=1" },
+        { method: "GET", path: "/a?variant=2" },
+        { method: "GET", path: "/a?variant=3" },
+        { method: "GET", path: "/a?variant=4" },
+      ],
+      wait: async (ms) => {
+        waits.push(ms);
+      },
+      chat: async () => call("finish", { summary: "done" }),
+      limits: { maxTurns: 10, llmBodyBytes: 4096, traceBodyBytes: 4096 },
+    });
+    assert.equal(result.stopReason, "finish");
+    assert.deepEqual(waits, [1000]);
+    assert.deepEqual(app.hits, [
+      "GET /limited",
       "GET /a?variant=1",
       "GET /a?variant=2",
       "GET /a?variant=3",

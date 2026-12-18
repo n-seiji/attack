@@ -1,24 +1,12 @@
 # attack
 
-ローカルの LLM (Ollama) が、自分で立てた脆弱な Web アプリ (OWASP Juice Shop) を HTTP で探索し、脆弱性の候補を報告する防御的セキュリティテストツールです。候補は決定的に再検証し、人が選んだものだけを nuclei テンプレートにして git で管理します。以後の回帰テストは LLM なしの nuclei が行うので、固定の入力に対して毎回同じ結果になります。
+ローカルの OWASP Juice Shop を対象に、Ollama が報告した候補を再検証し、人が選んだものを nuclei の回帰テストとして管理します。
 
 **自分のローカル / 開発環境にだけ使ってください。** 他人の環境や本番に向けないでください。
 
-## 3 段階の流れ
-
-```
-(1) probe   LLM が探索して候補を報告         非決定的  -> runs/<ts>/trace.jsonl
-(2) verify  trace の request を再送して確認     決定的    -> runs/<ts>/findings.json
-    人が findings.json を読み、採用する finding を選ぶ
-(3) export  選んだ finding を nuclei 化         決定的    -> findings/<id>.yaml (git 管理)
-    regression  nuclei が findings/ を実行して合否判定
-```
-
-verify が確認するのは「同じリクエストで matcher が毎回成り立つか」だけです。LLM の報告が脆弱性として意味を持つかどうかは判断しません。たとえば 8B モデルは、ページに出てきた単語 (チャレンジ名など) を「脆弱性」として報告することがあり、これは verify を通ります。そのため export は `--finding <id,...>` で人が選んだものだけを対象にします。
+`verify` が確認するのは、同じリクエストで判定条件が繰り返し成立するかどうかです。ページ内の単語だけで条件を満たす場合もあるため、`export` 前に人が脆弱性の有無を判断します。
 
 ## 安全モデル
-
-コードで強制しています (プロンプトのお願いではありません)。
 
 - **許可リスト**: `targets.json` の `allowedOrigins` (既定は `http://localhost:3000` と `http://127.0.0.1:3000` だけ)。スキーム・ホスト・ポートが完全一致しないものは拒否します。
 - **ガード付き HTTP クライアント** (`src/http/client.ts`) だけがリクエストを送ります。エージェントが渡せるのは path (と method / headers / body) だけです。path は target の origin に対して解決し、解決後の origin を再検査するので、`//evil.com/x`、絶対 URL、`\\evil.com` では抜け出せません。URL として解釈できないものも拒否します。`Host` などのヘッダは指定できません。
@@ -62,42 +50,19 @@ TypeScript は Node の type stripping でそのまま実行します (フラグ
 
 例: `npm run probe -- --max-requests 30`
 
-## エージェントによる計画
+## 計画と記録
 
-Claude Code または Codex が対象のソースや API を読んで計画 (`plans/<日付>-<対象>.md`) を書き、`npm run probe -- --plan <計画>` で探索の指針として渡せます。計画 → probe → verify → トリアージ → export → regression の手順は、共通の `security-probe` skill にあります。実体は `.claude/skills/security-probe/` に置き、Codex 用の `.agents/skills/security-probe` から相対シンボリックリンクで参照しています。例は `plans/juice-shop-example.md`。
+Claude Code と Codex は [security-probe](.claude/skills/security-probe/SKILL.md) を共有します。Codex 側の `.agents/skills/security-probe` は相対シンボリックリンクです。
 
-計画は安全性を変えません。許可リスト、`deniedPaths`、予算はコード (ガード付きクライアント) が強制し、計画に何が書かれていても緩みません。計画の path、ファイルの sha256 (`shasum -a 256` と一致)、本文は trace の `run_start` に記録します。計画を渡すと、Juice Shop 向けの開始時のヒント (`/ftp` など) は使わず計画だけを渡すので、Juice Shop 以外のアプリにも使えます。`plans/` は例以外 git 管理外です (計画に対象アプリの内部構造が入るため。本文は trace に残ります)。
+[計画例](plans/juice-shop-example.md) の YAML front matter にある `requests` は、モデルの初回応答前に順番に実行されます。本文は既定の Juice Shop 向けヒントに代わります。
+
+必須 request は LLM の自由探索と同じガード付きクライアントを通ります。許可リスト、`deniedPaths`、header 検査、予算は緩みません。必須件数が予算を超える場合、拒否 path を含む場合、正規化後に重複する場合は1件も送らず失敗します。429応答では `Retry-After` の秒数だけ次の必須 request を待ちます。header が無い場合は1秒、待機上限は60秒です。front matter がない計画は従来どおりガイダンスだけとして扱います。
+
+対象の内部情報を含むため、`plans/` はサンプル以外を Git 管理から除外しています。計画のパス、SHA-256、本文、必須リクエストは `run_start` に残ります。
 
 ## 再現性
 
-決定的な部分:
-
-- verify / export / regression。同じ trace と同じ Juice Shop の状態なら同じ結果になります。
-- template の `id` は request と matcher のハッシュ (`probe-<12 桁>`) です。title や rationale は含めないので、同じ内容を再 export しても重複しません。
-
-非決定的な部分:
-
-- probe。同じモデル (digest を trace に記録) と seed なら、モデルへの入力が同じである限り同じ探索になります (確認済み)。ただし Juice Shop は起動のたびに DB の `createdAt` などに現在時刻を入れるので、それを含む応答を見た時点から入力が変わり、探索が分かれます。探索の再現性は保証せず、再現性は (2)(3) と regression で担保します。
-  - 入力を揃えるために、応答の `date` ヘッダはモデルに見せず (trace には残す)、モデルが返したツール引数はキー順を揃えてから履歴に戻します。
-  - temperature 0 だと qwen3 が同じリクエストを繰り返したり、Ollama が `token repeat limit` で生成を中断したりしたため 0.7 にしています。生成の中断は `llm_error` として run を終え、それまでの finding は verify に回せます。
-- 対象アプリの状態。Juice Shop は操作 (ユーザ登録など) で状態が変わります。`env:up` で毎回作り直すのは、そのためです。登録のような非冪等な request は、2 回目の再送で結果が変わり rejected になることがあります。
-- nuclei は fetch と違うデフォルトヘッダ (User-Agent など) で送ります。応答がそれに依存する finding では、verify で通っても regression で一致しないことがあります。
-
-## ファイル構成
-
-```
-src/http/        ガード付きクライアント、許可リスト、path / ヘッダの検査
-plans/           probe に渡す計画 (Markdown)
-.claude/skills/  Claude Code / Codex 共通の skill (security-probe)
-.agents/skills/  Codex 用の skill 参照 (相対シンボリックリンク)
-src/probe/       エージェントループ、tool 定義と引数検証、trace、Ollama 接続
-src/verify/      trace の読み込み、再送、findings.json
-src/export/      nuclei テンプレート生成
-src/eval/        Juice Shop のチャレンジ状況
-src/regression/  regression の合否判定
-targets.json     許可する origin と、probe が拒否する path
-findings/        export 済みの nuclei テンプレート (git 管理)
-compose.yaml     juice-shop と regression (profile: regression)
-```
-
-`.gitignore`: `node_modules/`、`runs/` (trace と findings.json)、`regression-results/*` (`.gitkeep` を除く)、`.env`。
+- 同じモデルと seed でも、応答に含まれる時刻やアプリの状態が変わると探索結果は変わります。生成中断時は `llm_error` で終了し、それまでの候補は再検証できます。
+- ユーザー登録など、状態を変える操作は再送時に結果が変わることがあります。
+- テンプレート ID はリクエストと判定条件のハッシュで決まり、タイトルや説明の変更では重複しません。
+- fetch と nuclei は既定のヘッダが異なるため、`verify` と `regression` の結果が一致しない場合があります。

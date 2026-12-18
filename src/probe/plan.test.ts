@@ -22,6 +22,28 @@ describe("loadPlan", () => {
     assert.equal(plan.sha256, createHash("sha256").update("\n# plan\n- search\n\n").digest("hex"));
   });
 
+  test("YAML front matterの必須requestを読み、モデルへ渡す本文からfront matterを除く", () => {
+    const source = `---
+requests:
+  - method: GET
+    path: /search?q=%27
+  - method: HEAD
+    path: /company
+    headers:
+      Accept: text/html
+---
+# plan
+Inspect the responses.
+`;
+    const plan = loadPlan(planFile(source));
+    assert.deepEqual(plan.requests, [
+      { method: "GET", path: "/search?q=%27" },
+      { method: "HEAD", path: "/company", headers: { Accept: "text/html" } },
+    ]);
+    assert.equal(plan.text, "# plan\nInspect the responses.");
+    assert.equal(plan.sha256, createHash("sha256").update(source).digest("hex"));
+  });
+
   test("UTF-8 として不正なファイルは拒否する", () => {
     const path = join(mkdtempSync(join(tmpdir(), "plan-")), "plan.md");
     writeFileSync(path, Buffer.from([0x23, 0x20, 0xff, 0xfe]));

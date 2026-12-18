@@ -49,6 +49,8 @@ export const MIN_BODY_CONTAINS_LENGTH = 4;
 // more than this many plain GET/HEAD requests before testing the discovered endpoints.
 export const MAX_PLAN_DISCOVERY_REQUESTS = 8;
 export const MIN_PLAN_VARIANT_REQUESTS = 4;
+export const DEFAULT_RATE_LIMIT_WAIT_MS = 1000;
+export const MAX_RATE_LIMIT_WAIT_MS = 60_000;
 
 export const NUCLEI_AUTHOR = "probe";
 export const TEMPLATE_ID_PREFIX = "probe-";

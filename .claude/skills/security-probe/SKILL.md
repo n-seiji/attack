@@ -21,15 +21,19 @@ description: Use when the user wants to security-test their own local/dev web ap
 3. **計画** (`plans/<YYYY-MM-DD>-<target-name>.md`)
    - 対象のソース、ルーティング、OpenAPI があれば読む。Juice Shop はローカルにソースが無いので、公開されている REST API の概要の範囲で考える。
    - endpoint と入力を列挙し、OWASP Top 10 の分類に対応づける。
-   - 計画に書くもの: 重点 endpoint、endpoint ごとの仮説、試す入力の種類、証拠として数える応答。
-   - 入力はカテゴリで書く (例: 「検索パラメータへの引用符」)。完全な exploit ペイロードは書かない。
+   - 先頭の YAML front matter に、必ず実行する request を `requests` 配列で書く。各要素は `method`、`path`、必要なら `headers` と `body` を持つ。body には Content-Type header が必要。
+   - front matter の後に、重点 endpoint、endpoint ごとの仮説、試す入力の種類、証拠として数える応答を書く。
+   - 本文の入力はカテゴリで書く。front matter には、そのカテゴリを検査するための具体的なrequestを書く。
+   - baseline、異常入力、method差分など、完了を保証したい検査はすべて front matter に含める。LLM の自由探索だけに任せない。
    - `targets.json` の `deniedPaths` に含まれる path は計画に入れない。
    - 8192 バイト以内に収める。例は `plans/juice-shop-example.md`。
 
 4. **実行**
    - `npm run probe -- --plan <plan> [--max-requests N]`
    - 続けて `npm run verify`
-   - plan は探索の指針でしかない。許可リスト、deniedPaths、予算は plan の内容に関係なくコードが強制する。
+   - front matter の request は LLM より先に順番どおり実行され、応答が LLM の履歴に入る。その後、本文を指針に自由探索する。
+   - 429応答では `Retry-After` に従って次の必須 request を待つ。同じ request は再試行しない。
+   - 許可リスト、deniedPaths、予算は plan の内容に関係なくコードが強制する。
 
 5. **トリアージ**
    - `runs/<ts>/findings.json` と `trace.jsonl` を読み、verified の finding を 1 つずつ判断する: 本物の脆弱性か、誤検知か。

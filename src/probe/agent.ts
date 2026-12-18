@@ -1,9 +1,12 @@
+import { setTimeout as waitFor } from "node:timers/promises";
+import { MAX_PLAN_DISCOVERY_REQUESTS, MIN_PLAN_VARIANT_REQUESTS } from "../constants.ts";
 import type { Finding } from "../finding.ts";
 import type { GuardedClient } from "../http/client.ts";
-import { MAX_PLAN_DISCOVERY_REQUESTS, MIN_PLAN_VARIANT_REQUESTS } from "../constants.ts";
+import type { RequestSpec } from "../http/types.ts";
+import { ValidationError } from "../validation.ts";
 import { LlmError, type ChatFn, type ChatMessage } from "./chat.ts";
 import { initialUserMessage, NO_TOOL_CALL_NUDGE, SYSTEM_PROMPT, TRUNCATED_NUDGE } from "./prompt.ts";
-import { createToolSession, type StopReason } from "./tool-handlers.ts";
+import { createToolSession, requestKey, type StopReason } from "./tool-handlers.ts";
 import type { TraceWriter } from "./trace.ts";
 
 export interface AgentDeps {
@@ -14,6 +17,8 @@ export interface AgentDeps {
   readonly signal: AbortSignal;
   /** Planner-written guidance appended to the first user message. Never affects the client's guards. */
   readonly plan?: string;
+  readonly requiredRequests?: readonly RequestSpec[];
+  readonly wait?: (ms: number) => Promise<void>;
   readonly limits: { readonly maxTurns: number; readonly llmBodyBytes: number; readonly traceBodyBytes: number };
 }
 
@@ -26,7 +31,19 @@ export interface AgentResult {
 }
 
 export const runAgent = async (deps: AgentDeps): Promise<AgentResult> => {
-  const { chat, client, trace, signal, limits, plan } = deps;
+  const { chat, client, trace, signal, limits, plan, requiredRequests = [] } = deps;
+  const wait = deps.wait ?? ((ms: number) => waitFor(ms, undefined, { signal }));
+  if (requiredRequests.length > client.requestLimit()) {
+    throw new ValidationError(
+      `planの必須request ${requiredRequests.length} 件がリクエスト予算 ${client.requestLimit()} 件を超えています`,
+    );
+  }
+  const requiredKeys = new Set<string>();
+  for (const request of requiredRequests) {
+    const key = requestKey(client.resolve(request));
+    if (requiredKeys.has(key)) throw new ValidationError("planの必須requestが正規化後に重複しています");
+    requiredKeys.add(key);
+  }
   const maxDiscoveryRequests =
     plan === undefined
       ? undefined
@@ -66,6 +83,21 @@ export const runAgent = async (deps: AgentDeps): Promise<AgentResult> => {
 
   let repliesReceived = 0;
   try {
+    for (const request of requiredRequests) {
+      const call = { name: "http_request", arguments: request };
+      const requestMessage: ChatMessage = { role: "assistant", content: "", tool_calls: [call] };
+      trace.write("llm_message", { message: requestMessage });
+      messages.push(requestMessage);
+      const outcome = await session.handle(call, { required: true });
+      const toolMessage: ChatMessage = { role: "tool", tool_name: call.name, content: outcome.result };
+      trace.write("llm_message", { message: toolMessage });
+      messages.push(toolMessage);
+      if (outcome.stop) return finish(outcome.stop, outcome.summary);
+      if (outcome.waitBeforeNextRequestMs !== undefined) {
+        trace.write("rate_limit_wait", { delay_ms: outcome.waitBeforeNextRequestMs });
+        await wait(outcome.waitBeforeNextRequestMs);
+      }
+    }
     for (let turn = 0; turn < limits.maxTurns; turn++) {
       if (signal.aborted) return finish("timeout");
       const reply = await chat(messages);
