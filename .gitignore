@@ -3,6 +3,8 @@ runs/
 regression-results/*
 !regression-results/.gitkeep
 .env
+.env.*
+!.env.example
 *.log
 .DS_Store
 plans/*
