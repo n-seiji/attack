@@ -59,7 +59,7 @@ if (import.meta.main) {
   try {
     const [source, output, notes] = process.argv.slice(2);
     if (!source || !output?.endsWith(".md") || process.argv.length > 5) {
-      throw Error('npm run report -- input.json report.md [notes.md]\n入力例 [{"start":"2026-12-18T00:00:00Z","seconds":null,"counts":{"200":10}}]');
+      throw Error('bun run report input.json report.md [notes.md]\n入力例 [{"start":"2026-12-18T00:00:00Z","seconds":null,"counts":{"200":10}}]');
     }
     const md = report(JSON.parse(readFileSync(source, "utf8")), notes ? readFileSync(notes, "utf8") : "");
     writeFileSync(output, md, { flag: "wx" });
