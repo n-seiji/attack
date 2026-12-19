@@ -18,11 +18,11 @@
 - **LLM の tool 引数は検証してから使います。** 不正なら理由をモデルに返し、trace にも残します。
 - すべての手順 (LLM のメッセージ、tool 呼び出し、リクエスト、応答、拒否) を `runs/<ts>/trace.jsonl` に記録します。`runs/` は gitignore 済みです。
 - export もガードを通ります。guard が拒否する path / ヘッダ、`{{` を含む request / matcher (nuclei の変数展開と衝突する) は export できません。
-- Juice Shop は `127.0.0.1:3000` にだけ bind します (LAN からは見えません)。nuclei (regression) は `internal: true` のネットワークだけに接続し、外部へ出られません。docker image は版を固定しています (`bkimminich/juice-shop:v20.5.0`、`projectdiscovery/nuclei:v3.11.1`)。
+- Juice Shop は `127.0.0.1:3000` にだけ bind します (LAN からは見えません)。nuclei (regression) は `internal: true` のネットワークだけに接続し、外部へ出られません。docker image の版は `compose.yaml` で固定しています。
 
 ## セットアップ
 
-必要なもの: Node 26.15.1 以上 (mise)、Docker (OrbStack など)、Ollama。
+必要なもの: Node 26.15.1 以上、Docker (OrbStack など)、Ollama。`npm run report` だけは bun を使います (`mise.toml` で固定)。
 
 ```sh
 npm install
@@ -36,17 +36,13 @@ TypeScript は Node の type stripping でそのまま実行します (フラグ
 
 | コマンド | 内容 |
 | --- | --- |
-| `npm run env:up` | Juice Shop を新しい状態で起動 (毎回 `--force-recreate`) |
-| `npm run env:down` | 停止して削除 |
 | `npm run probe` | LLM が探索 (オプションは下記) |
 | `npm run verify [-- --run runs/<ts>]` | 候補を再送して verified / rejected を判定 (`--replays N`、既定 2)。`--run` 省略時は最新の run。target に接続できないときは致命的エラーで終了し、findings.json は書き換えません |
 | `npm run export -- --run runs/<ts> --finding f1,f3` | 選んだ verified の finding を `findings/<id>.yaml` に出力。`--finding` は必須 |
-| `npm run validate` | `findings/` を `nuclei -validate` (docker) で検証 |
 | `npm run regression` | Juice Shop を作り直し、`findings/` を nuclei (docker) で実行して合否を判定。全 template の id が結果に出れば OK、出ない id があれば表示して終了コード 1 |
 | `npm run eval` | Juice Shop の solved チャレンジ数と一覧を表示してスナップショットを保存。probe の後に `npm run eval -- --before <スナップショット>` で前後を比較 |
-| `npm test` / `npm run typecheck` | `node --test` / `tsc --noEmit` |
 
-`probe` のオプション: `--model` (qwen3:14b)、`--target`、`--max-requests` (50)、`--run-timeout-sec` (600)、`--seed` (42)、`--plan` (Markdown の計画、8192 バイトまで)。それ以外 (temperature 0.7、num_ctx 16384、リクエストのタイムアウト、最大応答バイト数、最大ターン数など) は `src/constants.ts` の固定値で、すべて trace の `run_start` に記録します。
+上の表にないスクリプト (`env:up`、`env:down`、`validate`、`test`、`typecheck` など) は `npm run` で一覧できます。`probe` のオプションは `--model`、`--target`、`--max-requests`、`--run-timeout-sec`、`--seed`、`--plan` (Markdown の計画)。既定値と固定値は `src/constants.ts` にあり、すべて trace の `run_start` に記録します。
 
 例: `npm run probe -- --max-requests 30`
 

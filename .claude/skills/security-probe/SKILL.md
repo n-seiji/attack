@@ -16,7 +16,7 @@ description: Use when the user wants to security-test their own local/dev web ap
 
 2. **環境**
    - Juice Shop なら `npm run env:up` (healthy まで待つ)。ユーザーのアプリなら起動しているか確認する。
-   - Ollama が `127.0.0.1:11434` で動いていて、モデル (既定 `qwen3:14b`) が `ollama list` にあることを確認する。無ければ `ollama pull` を案内する。
+   - Ollama が `127.0.0.1:11434` で動いていて、`src/constants.ts` のモデルが `ollama list` にあることを確認する。無ければ `ollama pull` を案内する。
 
 3. **計画** (`plans/<YYYY-MM-DD>-<target-name>.md`)
    - 対象のソース、ルーティング、OpenAPI があれば読む。Juice Shop はローカルにソースが無いので、公開されている REST API の概要の範囲で考える。
@@ -26,7 +26,7 @@ description: Use when the user wants to security-test their own local/dev web ap
    - 本文の入力はカテゴリで書く。front matter には、そのカテゴリを検査するための具体的なrequestを書く。
    - baseline、異常入力、method差分など、完了を保証したい検査はすべて front matter に含める。LLM の自由探索だけに任せない。
    - `targets.json` の `deniedPaths` に含まれる path は計画に入れない。
-   - 8192 バイト以内に収める。例は `plans/juice-shop-example.md`。
+   - 上限は `src/constants.ts` の `PLAN_MAX_BYTES`。例は `plans/juice-shop-example.md`。
 
 4. **実行**
    - `npm run probe -- --plan <plan> [--max-requests N]`
