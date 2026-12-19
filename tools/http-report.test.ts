@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { report } from "./http-report.mjs";
+import { report } from "./http-report.ts";
 
 const row = { start: "2026-12-18T00:00:00Z", seconds: 0, counts: { 200: 9 } };
 

@@ -4,20 +4,26 @@ const clock = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Tokyo", dateStyle: "short", timeStyle: "medium",
 });
 
-function summarize(row, index) {
-  const { start, seconds, counts } = row ?? {};
-  const time = Date.parse(start);
-  const valid = typeof start === "string" && /T.*(Z|[+-]\d\d:\d\d)$/.test(start)
-    && Number.isFinite(time)
-    && (seconds === null || (Number.isFinite(seconds) && seconds >= 0))
-    && counts && typeof counts === "object" && !Array.isArray(counts)
-    && Object.entries(counts).every(([code, n]) =>
-      /^[1-5]\d{2}$/.test(code) && Number.isSafeInteger(n) && n >= 0);
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function summarize(row: unknown, index: number) {
+  const { start, seconds, counts } = isRecord(row) ? row : {};
+  const time = typeof start === "string" && /T.*(Z|[+-]\d\d:\d\d)$/.test(start)
+    ? Date.parse(start) : NaN;
+  const valid =
+    Number.isFinite(time)
+    && (seconds === null || (typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0))
+    && isRecord(counts);
   if (!valid) throw Error(`${index + 1} 件目の start、seconds、counts を確認してください`);
 
   let total = 0, errors = 0;
   const detail = [];
   for (const [code, n] of Object.entries(counts)) {
+    if (!/^[1-5]\d{2}$/.test(code) || typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) {
+      throw Error(`${index + 1} 件目の counts を確認してください`);
+    }
     total += n;
     if (Number(code) >= 400) errors += n;
     if (n) detail.push(`${code} × ${n}`);
@@ -26,11 +32,11 @@ function summarize(row, index) {
   return { time, total, errors, duration, detail: detail.join("、") || "応答なし" };
 }
 
-function rate(errors, total) {
+function rate(errors: number, total: number) {
   return total ? `${(100 * errors / total).toFixed(1)}%` : "—";
 }
 
-export function report(input, notes = "") {
+export function report(input: unknown, notes = "") {
   if (!Array.isArray(input) || !input.length) throw Error("集計データを1件以上の配列で指定してください");
   const rows = input.map(summarize).sort((a, b) => b.time - a.time);
   const total = rows.reduce((sum, row) => sum + row.total, 0);
@@ -58,7 +64,7 @@ if (import.meta.main) {
     const md = report(JSON.parse(readFileSync(source, "utf8")), notes ? readFileSync(notes, "utf8") : "");
     writeFileSync(output, md, { flag: "wx" });
   } catch (error) {
-    console.error(error.message);
+    console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }
 }
