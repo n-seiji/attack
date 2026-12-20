@@ -26,7 +26,7 @@
 
 ```sh
 npm install
-ollama pull qwen3:14b     # Ollama サーバが 127.0.0.1:11434 で動いていること
+npm run model:pull
 npm run env:up            # Juice Shop を作り直して起動 (healthy になるまで待つ)
 ```
 

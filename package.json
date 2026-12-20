@@ -5,6 +5,7 @@
   "type": "module",
   "description": "ローカルの脆弱 Web アプリ向け防御的セキュリティテストツール (probe -> verify -> export)",
   "scripts": {
+    "model:pull": "node tools/install-muse-glimmer.ts",
     "report": "bun tools/http-report.ts",
     "env:up": "docker compose up -d --force-recreate --wait juice-shop",
     "env:down": "docker compose --profile regression down",

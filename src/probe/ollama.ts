@@ -101,7 +101,7 @@ export const createOllamaChat =
         messages: messages.map(toOllamaMessage),
         tools: TOOL_DEFINITIONS,
         stream: false,
-        // qwen3 "thinking" would burn the small context budget on hidden reasoning.
+        // Hidden reasoning would consume the context reserved for responses and tool results.
         think: false,
         options: {
           temperature: config.temperature,
