@@ -2,11 +2,8 @@ export const DEFAULTS = {
   targetsPath: "targets.json",
   runsDir: "runs",
   findingsDir: "findings",
-  // Compared on Juice Shop: 8b repeated one request until the budget ran out; 30b finished after a few
-  // shallow requests; 14b tried quote-based SQL injection and found the real error-based SQLi.
-  model: "qwen3:14b",
+  model: "muse-glimmer-1.5-30b-text:latest",
   ollamaHost: "http://127.0.0.1:11434",
-  // 0 made qwen3 repeat itself (same request over and over, or Ollama's "token repeat limit" abort).
   // The fixed seed keeps runs reproducible at a non-zero temperature.
   temperature: 0.7,
   seed: 42,
