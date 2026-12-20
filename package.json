@@ -7,6 +7,7 @@
   "scripts": {
     "model:pull": "node tools/install-muse-glimmer.ts",
     "report": "bun tools/http-report.ts",
+    "report:run": "bun tools/run-report.ts",
     "env:up": "docker compose up -d --force-recreate --wait juice-shop",
     "env:down": "docker compose --profile regression down",
     "probe": "node src/cli.ts probe",
