@@ -35,18 +35,30 @@ description: Use when the user wants to security-test their own local/dev web ap
    - 429応答では `Retry-After` に従って次の必須 request を待つ。同じ request は再試行しない。
    - 許可リスト、deniedPaths、予算は plan の内容に関係なくコードが強制する。
 
-5. **トリアージ**
+5. **レポート**
+   - `trace.jsonl` と `findings.json` を読み、次の3点を短い Markdown に書く: 応答差があった試行、結果に寄与しなかった試行、応答を根拠にした未検査の仮説。
+   - `bun run report:run runs/<ts> <所見.md>` を実行する。所見を省略してもよいが、反復計画を作るときは省略しない。
+   - 生成された `runs/<ts>/report.md` で、全 request の method、path、計画由来か AI 追加か、status、応答時間、redirect 先または応答種別を確認する。
+   - 所見ファイルと生成された report は実行結果であり commit しない。
+
+6. **次回計画** (追加検査を行う場合)
+   - `report.md` の「次回計画の材料」を入力として、新しい plan を作る。
+   - 実行済みと同一の method・path、拒否・失敗済みの path は入れない。query や header だけを無意味に変えた再試行もしない。
+   - 各 request は、今回の具体的な応答差から導いた未検査の仮説に対応させる。根拠のない endpoint 列挙や crawl はしない。
+   - 新しい plan も手順3と同じ guard と上限に従う。実行後は手順4から繰り返す。
+
+7. **トリアージ**
    - `runs/<ts>/findings.json` と `trace.jsonl` を読み、verified の finding を 1 つずつ判断する: 本物の脆弱性か、誤検知か。
    - 例: 存在しない route への 500 は IDOR ではない。ページ上の単語を拾っただけのものは脆弱性ではない。matcher が応答の根拠になっているかを trace で確かめる。
    - 番号付きの一覧にして、各項目に推奨 (export する / しない) と理由を付けてユーザーに見せる。
    - どれを export するかはユーザーに聞く。自分の判断だけで export しない。
 
-6. **固定化** (ユーザーが選んだ後)
+8. **固定化** (ユーザーが選んだ後)
    - `npm run export -- --run <run> --finding <ids>`
    - `npm run validate`
    - `npm run regression`
    - 実際のコマンド出力を見て結果を報告する。実行していないものを成功と書かない。
 
-7. **報告**
-   - plan のパス、run ディレクトリ、finding ごとの採用 / 不採用と理由、regression の結果。
+9. **報告**
+   - plan のパス、run ディレクトリ、`report.md` のパス、finding ごとの採用 / 不採用と理由、regression の結果。
    - 確認できたことと推測を分ける。
