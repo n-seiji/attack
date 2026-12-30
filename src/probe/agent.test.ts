@@ -59,6 +59,18 @@ const traceEvents = (dir: string): Array<Record<string, unknown>> =>
 const GET = (path: string) => call("http_request", { method: "GET", path });
 
 describe("probe agent", () => {
+  test("plan-onlyは計画だけ実行しモデルを呼ばず終了する", async () => {
+    const s = setup(10);
+    const result = await runAgent({
+      ...s,
+      chat: async () => { throw new Error("モデルを呼んではいけない"); },
+      planOnly: true,
+      requiredRequests: [{ method: "GET", path: "/a" }, { method: "HEAD", path: "/b" }],
+      limits: { maxTurns: 60, llmBodyBytes: 4096, traceBodyBytes: 4096 },
+    });
+    assert.equal(result.stopReason, "finish");
+    assert.equal(result.requestsUsed, 2);
+  });
   test("モデルが生成を中断するエラーを返した場合、それまでの finding を残して llm_error で止まる", async () => {
     const s = setup(10);
     const replies = [

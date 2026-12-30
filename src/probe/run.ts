@@ -1,4 +1,8 @@
 import { numberFlag, parseFlags } from "../cli-args.ts";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { runReport } from "../../tools/run-report.ts";
+import { UserError } from "../errors.ts";
 import { DEFAULTS } from "../constants.ts";
 import { createGuardedClient } from "../http/client.ts";
 import { assertAllowedOrigin, loadTargetsConfig } from "../http/targets.ts";
@@ -17,8 +21,10 @@ export const runProbe = async (argv: string[]): Promise<void> => {
     "max-requests": { type: "string" },
     "run-timeout-sec": { type: "string" },
     plan: { type: "string" },
+    "plan-only": { type: "boolean" },
   });
   const plan = f.plan === undefined ? undefined : loadPlan(f.plan);
+  if (f["plan-only"] && !plan?.requests.length) throw new UserError("--plan-onlyにはrequestsを含む--planが必要です");
   const targets = loadTargetsConfig(DEFAULTS.targetsPath);
   const target = assertAllowedOrigin(targets.allowedOrigins, f.target ?? targets.defaultTarget).origin;
   const model: ModelConfig = {
@@ -40,14 +46,14 @@ export const runProbe = async (argv: string[]): Promise<void> => {
   const timer = setTimeout(() => abort.abort(new Error("run timeout")), runTimeoutMs);
   try {
     const ollama = createOllama(model.host, abort.signal);
-    const digest = await getModelDigest(ollama, model, abort.signal);
+    const digest = f["plan-only"] ? "" : await getModelDigest(ollama, model, abort.signal);
     const runDir = newRunDir(DEFAULTS.runsDir);
     const trace = createTraceWriter(runDir);
     trace.write("run_start", {
       target,
       allowed_origins: targets.allowedOrigins,
       denied_paths: targets.deniedPaths,
-      model: { ...model, digest },
+      model: f["plan-only"] ? { model: "なし（計画のみ）", digest } : { ...model, digest },
       limits: {
         ...limits,
         runTimeoutMs,
@@ -68,6 +74,7 @@ export const runProbe = async (argv: string[]): Promise<void> => {
       signal: abort.signal,
     });
     const result = await runAgent({
+      planOnly: f["plan-only"] ?? false,
       chat: createOllamaChat(ollama, model, abort.signal),
       client,
       trace,
@@ -77,7 +84,11 @@ export const runProbe = async (argv: string[]): Promise<void> => {
     });
     out(`停止理由: ${result.stopReason}${result.error ? ` (${result.error})` : ""}\nリクエスト数: ${result.requestsUsed}\n報告された finding: ${result.findings.length} 件`);
     result.findings.forEach((x, i) => out(`  f${i + 1}: [${x.severity}] ${x.title} (${x.owasp_category})`));
-    out(`次: npm run verify -- --run ${runDir}`);
+    if (f["plan-only"]) {
+      const reportPath = join(runDir, "report.md");
+      writeFileSync(reportPath, runReport(readFileSync(join(runDir, "trace.jsonl"), "utf8")), { flag: "wx" });
+      out(`レポート: ${reportPath}`);
+    } else out(`次: npm run verify -- --run ${runDir}`);
   } finally {
     clearTimeout(timer);
   }

@@ -29,9 +29,9 @@ description: Use when the user wants to security-test their own local/dev web ap
    - 上限は `src/constants.ts` の `PLAN_MAX_BYTES`。例は `plans/juice-shop-example.md`。
 
 4. **実行**
-   - `npm run probe -- --plan <plan> [--max-requests N]`
+   - `npm run probe -- --plan-only --plan <plan> [--max-requests N]` で計画のrequestsだけを順に実行する。Ollamaは不要で、run内にreport.mdを自動生成する。
    - 続けて `npm run verify`
-   - front matter の request は LLM より先に順番どおり実行され、応答が LLM の履歴に入る。その後、本文を指針に自由探索する。
+   - 応答を読んで次の計画を作り、同じコマンドで実行する。自由探索が必要な場合だけ --plan-only を外す。
    - 429応答では `Retry-After` に従って次の必須 request を待つ。同じ request は再試行しない。
    - 許可リスト、deniedPaths、予算は plan の内容に関係なくコードが強制する。
 
