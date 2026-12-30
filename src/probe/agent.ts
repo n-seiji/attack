@@ -17,6 +17,7 @@ export interface AgentDeps {
   readonly signal: AbortSignal;
   /** Planner-written guidance appended to the first user message. Never affects the client's guards. */
   readonly plan?: string;
+  readonly planOnly?: boolean;
   readonly requiredRequests?: readonly RequestSpec[];
   readonly wait?: (ms: number) => Promise<void>;
   readonly limits: { readonly maxTurns: number; readonly llmBodyBytes: number; readonly traceBodyBytes: number };
@@ -98,6 +99,7 @@ export const runAgent = async (deps: AgentDeps): Promise<AgentResult> => {
         await wait(outcome.waitBeforeNextRequestMs);
       }
     }
+    if (deps.planOnly) return finish("finish", "計画のリクエストを実行しました");
     for (let turn = 0; turn < limits.maxTurns; turn++) {
       if (signal.aborted) return finish("timeout");
       const reply = await chat(messages);
