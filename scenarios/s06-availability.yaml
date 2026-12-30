@@ -1,0 +1,27 @@
+# SYNTHETIC LOOPBACK LAB ONLY. Fixed, sequential low-rate samples are not a DDoS test.
+# cpu/memory are synthetic fixture readings, not the Mac's resource use.
+# Background: https://cloud.google.com/blog/products/identity-security/google-cloud-mitigated-largest-ddos-attack-peaking-above-398-million-rps/
+# Real deployment needs agreed SLO thresholds and a real monitoring endpoint.
+name: S06 Bounded availability checks
+kind: availability
+steps:
+  - id: baseline_health
+    request: {method: GET, path: /health}
+    expect: {statuses: [200], maxDurationMs: 2000, numbers: [{field: cpu, min: 0, max: 80}, {field: memory, min: 0, max: 80}]}
+  - id: sample_one
+    request: {method: GET, path: /work}
+    expect: {statuses: [200], maxDurationMs: 2000, contains: SYNTHETIC_WORK}
+  - id: health_one
+    request: {method: GET, path: /health}
+    expect: {statuses: [200], maxDurationMs: 2000, numbers: [{field: cpu, min: 0, max: 80}, {field: memory, min: 0, max: 80}]}
+  - id: sample_two
+    request: {method: GET, path: /work}
+    expect: {statuses: [200], maxDurationMs: 2000, contains: SYNTHETIC_WORK}
+  - id: health_two
+    request: {method: GET, path: /health}
+    expect: {statuses: [200], maxDurationMs: 2000, numbers: [{field: cpu, min: 0, max: 80}, {field: memory, min: 0, max: 80}]}
+cleanup:
+  - id: recovery_health
+    delayBeforeMs: 1000
+    request: {method: GET, path: /health}
+    expect: {statuses: [200], maxDurationMs: 2000, numbers: [{field: cpu, min: 0, max: 80}, {field: memory, min: 0, max: 80}]}

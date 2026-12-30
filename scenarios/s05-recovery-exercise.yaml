@@ -1,0 +1,10 @@
+# Manual exercise evidence evaluation. No calls to real employees or help desks.
+# Sample evidence demonstrates the evaluator only and does not prove a real exercise occurred.
+# Incident: https://www.fbi.gov/file-repository/cyber-alerts/scattered-spider-072925.pdf
+name: S05 Account recovery exercise
+kind: manual
+steps:
+  - {id: rejected_without_identity, evidence: reset_without_identity, expected: false}
+  - {id: rejected_without_approval, evidence: reset_without_approval, expected: false}
+  - {id: approved_verified_request, evidence: verified_reset, expected: true}
+  - {id: notified_account_owner, evidence: owner_notified, expected: true}

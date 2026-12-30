@@ -7,6 +7,17 @@ description: Use when the user wants to security-test their own local/dev web ap
 
 このリポジトリの probe パイプラインで、**ユーザー自身のローカル / 開発環境**のアプリを検査する。エージェントが計画とトリアージを担当し、探索は local LLM (Ollama)、再現確認と回帰は決定的なコードが行う。
 
+## 認証・状態遷移を検証する場合
+
+- 認証情報を扱う場合は `npm run scenario -- --plan <scenario.yaml> [--target <origin>] [--evidence <evidence.json>]` を使う。Ollamaは不要。
+- 既存のprobeとplan-onlyは計画、header、応答本文をtraceへ保存する。認証付きシナリオをprobeへ流さない。
+- `scenarios/` の例はローカルlab用の合成データ。実サービスのAPI、テストアカウント、既知リソースID、失効仕様を確認し、対象用のYAMLをGit管理外のplansへ作る。
+- 秘密値は環境変数から渡す。計画へ秘密値を直接書かない。Nodeの `--env-file` を使う場合はファイルを本人だけが読める権限にする。
+- 各段階の期待値が成立した場合だけ次へ進む。失敗・未確認で停止した段階と、後処理の結果をそれぞれ確認する。
+- 復旧手続きは実際に演習して記録した証跡JSONを渡す。付属sampleの成功を実演習の成功と報告しない。
+- 可用性の例はloopback限定の低レート検査。監視値の閾値と回復確認を含める。大規模DDoS耐性の検証とは報告しない。
+- 結果の `scenario.json` と `report.md` はruns内に保存される。期待値判定・検知未確認・後処理を分けて報告する。実行結果、envファイルはcommitしない。
+
 ## 手順
 
 1. **対象の確認**
