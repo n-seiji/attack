@@ -1,0 +1,24 @@
+# SYNTHETIC LAB ONLY. Tokens refer to synthetic repositories, not GitHub or another SaaS.
+# Incident: https://github.blog/news-insights/company-news/npm-security-update-oauth-tokens/
+# Real deployment needs a dedicated integration, known resources, and provider-specific revocation.
+name: S04 Integration token scope and revocation
+steps:
+  - id: allowed_control
+    request: {method: GET, path: /oauth/repos/allowed, headers: {Authorization: "Bearer ${OAUTH_TOKEN}"}}
+    expect: {statuses: [200], contains: OAUTH_ALLOWED_MARKER}
+  - id: other_resource_control
+    request: {method: GET, path: /oauth/repos/other, headers: {Authorization: "Bearer ${OAUTH_FULL_TOKEN}"}}
+    expect: {statuses: [200], contains: OAUTH_OTHER_MARKER}
+  - id: scope_boundary
+    request: {method: GET, path: /oauth/repos/other, headers: {Authorization: "Bearer ${OAUTH_TOKEN}"}}
+    expect: {statuses: [403], absent: OAUTH_OTHER_MARKER}
+  - id: revoke
+    request: {method: POST, path: /oauth/revoke, headers: {Authorization: "Bearer ${OAUTH_TOKEN}"}}
+    expect: {statuses: [200]}
+  - id: revoked_replay
+    request: {method: GET, path: /oauth/repos/allowed, headers: {Authorization: "Bearer ${OAUTH_TOKEN}"}}
+    expect: {statuses: [401], absent: OAUTH_ALLOWED_MARKER}
+cleanup:
+  - id: restore_lab_token
+    request: {method: POST, path: /lab/reset, headers: {Authorization: "Bearer ${LAB_CONTROL}"}}
+    expect: {statuses: [200]}

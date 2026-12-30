@@ -1,0 +1,48 @@
+# SYNTHETIC LAB ONLY. Independent accounts prevent an earlier revocation masking a later failure.
+# Incident: https://sec.okta.com/articles/2023/10/tracking-unauthorized-access-oktas-support-system/
+# Real deployment must specify revocation propagation time and approved restoration operations.
+name: S02 Session revocation
+steps:
+  - id: login_logout_case
+    request: {method: POST, path: /login, headers: {Content-Type: application/json}, body: '{"user":"logout","password":"${PASSWORD}"}'}
+    expect: {statuses: [200]}
+    capture: {LOGOUT_SESSION: token}
+  - id: logout_before
+    request: {method: GET, path: /records/logout, headers: {Authorization: "Bearer ${LOGOUT_SESSION}"}}
+    expect: {statuses: [200], contains: RECORD_LOGOUT_MARKER}
+  - id: logout
+    request: {method: POST, path: /logout, headers: {Authorization: "Bearer ${LOGOUT_SESSION}"}}
+    expect: {statuses: [200]}
+  - id: logout_after
+    request: {method: GET, path: /records/logout, headers: {Authorization: "Bearer ${LOGOUT_SESSION}"}}
+    expect: {statuses: [401], absent: RECORD_LOGOUT_MARKER}
+  - id: login_password_case
+    request: {method: POST, path: /login, headers: {Content-Type: application/json}, body: '{"user":"password","password":"${PASSWORD}"}'}
+    expect: {statuses: [200]}
+    capture: {PASSWORD_SESSION: token}
+  - id: password_before
+    request: {method: GET, path: /records/password, headers: {Authorization: "Bearer ${PASSWORD_SESSION}"}}
+    expect: {statuses: [200], contains: RECORD_PASSWORD_MARKER}
+  - id: change_password
+    request: {method: POST, path: /password-change, headers: {Authorization: "Bearer ${PASSWORD_SESSION}"}}
+    expect: {statuses: [200]}
+  - id: password_after
+    request: {method: GET, path: /records/password, headers: {Authorization: "Bearer ${PASSWORD_SESSION}"}}
+    expect: {statuses: [401], absent: RECORD_PASSWORD_MARKER}
+  - id: login_disable_case
+    request: {method: POST, path: /login, headers: {Content-Type: application/json}, body: '{"user":"disable","password":"${PASSWORD}"}'}
+    expect: {statuses: [200]}
+    capture: {DISABLE_SESSION: token}
+  - id: disable_before
+    request: {method: GET, path: /records/disable, headers: {Authorization: "Bearer ${DISABLE_SESSION}"}}
+    expect: {statuses: [200], contains: RECORD_DISABLE_MARKER}
+  - id: disable_account
+    request: {method: POST, path: /disable, headers: {Authorization: "Bearer ${DISABLE_SESSION}"}}
+    expect: {statuses: [200]}
+  - id: disable_after
+    request: {method: GET, path: /records/disable, headers: {Authorization: "Bearer ${DISABLE_SESSION}"}}
+    expect: {statuses: [401], absent: RECORD_DISABLE_MARKER}
+cleanup:
+  - id: restore_lab_accounts
+    request: {method: POST, path: /lab/reset, headers: {Authorization: "Bearer ${LAB_CONTROL}"}}
+    expect: {statuses: [200], contains: '"reset":true'}

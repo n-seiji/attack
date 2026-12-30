@@ -5,8 +5,9 @@ import { err } from "./output.ts";
 import { runProbe } from "./probe/run.ts";
 import { runRegressionCheck } from "./regression/check.ts";
 import { runVerify } from "./verify/run.ts";
+import { runScenarioCli } from "./scenario/run.ts";
 
-const USAGE = `使い方: node src/cli.ts <probe|verify|export|eval|regression-check> [オプション]
+const USAGE = `使い方: node src/cli.ts <probe|scenario|verify|export|eval|regression-check> [オプション]
 詳細は README.md を参照してください。`;
 
 const main = async (argv: string[]): Promise<void> => {
@@ -14,6 +15,8 @@ const main = async (argv: string[]): Promise<void> => {
   switch (command) {
     case "probe":
       return runProbe(rest);
+    case "scenario":
+      return runScenarioCli(rest);
     case "verify":
       return runVerify(rest);
     case "export":

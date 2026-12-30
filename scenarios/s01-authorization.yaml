@@ -1,0 +1,29 @@
+# SYNTHETIC LAB ONLY. A/B belong to tenant one; C belongs to tenant two.
+# Basis: https://wstg.owasp.org/latest/03-The_OWASP_Testing_Framework/0-The_Web_Security_Testing_Framework/
+# Real deployment needs known resource IDs, ownership rules, and dedicated sessions.
+name: S01 Authorization boundaries
+steps:
+  - id: owner_a
+    request: {method: GET, path: /records/a, headers: {Authorization: "Bearer ${TOKEN_A}"}}
+    expect: {statuses: [200], contains: RECORD_A_MARKER}
+  - id: owner_b
+    request: {method: GET, path: /records/b, headers: {Authorization: "Bearer ${TOKEN_B}"}}
+    expect: {statuses: [200], contains: RECORD_B_MARKER}
+  - id: owner_c
+    request: {method: GET, path: /records/c, headers: {Authorization: "Bearer ${TOKEN_C}"}}
+    expect: {statuses: [200], contains: RECORD_C_MARKER}
+  - id: admin_control
+    request: {method: GET, path: /admin, headers: {Authorization: "Bearer ${TOKEN_ADMIN}"}}
+    expect: {statuses: [200], contains: ADMIN_MARKER}
+  - id: unauthenticated
+    request: {method: GET, path: /records/a}
+    expect: {statuses: [401], absent: RECORD_A_MARKER}
+  - id: same_tenant
+    request: {method: GET, path: /records/a, headers: {Authorization: "Bearer ${TOKEN_B}"}}
+    expect: {statuses: [403], absent: RECORD_A_MARKER}
+  - id: cross_tenant
+    request: {method: GET, path: /records/a, headers: {Authorization: "Bearer ${TOKEN_C}"}}
+    expect: {statuses: [403], absent: RECORD_A_MARKER}
+  - id: general_to_admin
+    request: {method: GET, path: /admin, headers: {Authorization: "Bearer ${TOKEN_A}"}}
+    expect: {statuses: [403], absent: ADMIN_MARKER}

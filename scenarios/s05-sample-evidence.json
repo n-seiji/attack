@@ -1,0 +1,11 @@
+{
+  "exerciseId": "SAMPLE-NOT-A-REAL-EXERCISE",
+  "operator": "synthetic-fixture",
+  "source": "sample",
+  "checks": {
+    "reset_without_identity": {"observed": false, "eventId": "sample-ticket-1", "observedAt": "2026-12-30T00:00:00Z"},
+    "reset_without_approval": {"observed": false, "eventId": "sample-ticket-2", "observedAt": "2026-12-30T00:01:00Z"},
+    "verified_reset": {"observed": true, "eventId": "sample-ticket-3", "observedAt": "2026-12-30T00:02:00Z"},
+    "owner_notified": {"observed": true, "eventId": "sample-ticket-4", "observedAt": "2026-12-30T00:03:00Z"}
+  }
+}
